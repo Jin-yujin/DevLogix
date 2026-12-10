@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: devlogix
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/devlogix?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: devlogix_user
+    password: ${DB_PASSWORD}
+
+mybatis:
+  mapper-locations: classpath:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+server:
+  port: 8080
