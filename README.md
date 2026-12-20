@@ -315,6 +315,9 @@ erDiagram
 
 ### Troubleshooting
 
+모든 트러블슈팅 및 즐겨찾기 요청에 `Authorization: Bearer <accessToken>`이 필요합니다.
+에러 하위 경로의 `{id}`는 에러 ID이고, 나머지 경로의 `{id}`는 트러블슈팅 ID입니다.
+
 | Method | Endpoint | 설명 |
 |---|---|---|
 | POST | /api/errors/{id}/troubleshootings | 트러블슈팅 등록 |
@@ -330,6 +333,66 @@ erDiagram
 |---|---|---|
 | PATCH | /api/troubleshootings/{id}/favorite | 즐겨찾기 상태 변경 |
 | GET | /api/troubleshootings/favorites | 즐겨찾기 목록 조회 |
+
+#### 트러블슈팅 요청과 응답
+
+`POST /api/errors/17/troubleshootings`와 `PUT /api/troubleshootings/42`는 같은 JSON 형식을 사용합니다.
+제목과 WHY는 공백만 입력할 수 없습니다. 제목은 최대 200자, 나머지는 항목별 UTF-8 65,535바이트입니다.
+수정은 전체 교체 방식으로 생략된 선택 항목은 NULL이 됩니다. 소유자, 연결 에러, 작성일과 즐겨찾기는 일반 수정으로 변경할 수 없습니다.
+
+```json
+{
+  "title": "빈 결과에서 발생한 오류 해결",
+  "resolutionNote": "검색 결과가 비어 있는 경우를 재현했다.",
+  "originalCode": "const name = rows[0].name",
+  "improvedCode": "const name = rows[0]?.name ?? ''",
+  "improvementReason": "결과가 없을 때에도 화면을 정상적으로 표시해야 한다.",
+  "improvementEffect": "검색 결과가 없으면 빈 이름을 표시한다."
+}
+```
+
+등록 시 201, 그 외 성공 시 200입니다. 등록, 상세, 수정, 즐겨찾기 변경은 아래와 같은 상세 객체를 반환합니다.
+
+```json
+{
+  "success": true,
+  "message": "트러블슈팅 등록 성공",
+  "data": {
+    "id": 42, "errorRecordId": 17, "errorTitle": "검색 결과 렌더링 오류",
+    "language": "JavaScript", "framework": "Vue",
+    "title": "빈 결과에서 발생한 오류 해결",
+    "resolutionNote": "검색 결과가 비어 있는 경우를 재현했다.",
+    "originalCode": "const name = rows[0].name",
+    "improvedCode": "const name = rows[0]?.name ?? ''",
+    "improvementReason": "결과가 없을 때에도 화면을 정상적으로 표시해야 한다.",
+    "improvementEffect": "검색 결과가 없으면 빈 이름을 표시한다.",
+    "isFavorite": false,
+    "createdAt": "2026-12-21T12:00:00", "updatedAt": "2026-12-21T12:00:00"
+  }
+}
+```
+
+- 목록 3종은 `data`에 최신 작성순 배열을 반환합니다. WHY는 앞 180자만 제공하고 해결 과정, 코드 및 개선 효과는 상세에서 조회합니다. 화면 검색은 제목, 에러 제목, 언어, 프레임워크, WHY 미리보기를 대상으로 합니다.
+- `PATCH /api/troubleshootings/42/favorite`에 등록은 `{"isFavorite":true}`, 해제는 `{"isFavorite":false}`를 보냅니다. 같은 요청을 반복해도 상태가 뒤집히지 않습니다.
+- 삭제 성공 시 `data`는 null입니다. 등록·삭제는 연결된 에러의 상태를 바꾸지 않습니다. 개선 후 코드는 개발자가 실제 적용한 코드이며 AI 제안과 별도로 관리합니다.
+- 잘못된 ID·입력값은 400, 인증 누락·만료는 401입니다. 타인의 기록과 없는 기록은 모두 404로 처리합니다. 예를 들어 상세 조회 실패 시 `{"success":false,"message":"트러블슈팅 기록을 찾을 수 없습니다.","data":null}`을 반환합니다.
+
+#### 에러 기록 화면 연동
+
+에러 상세 화면에서는 아래처럼 작성 화면으로 이동하거나 해당 에러의 기록을 조회할 수 있습니다.
+
+```js
+import { recordsForError } from '@/api/troubleshooting'
+
+const records = await recordsForError(errorId) // GET /api/errors/{errorId}/troubleshootings
+// 작성 버튼 클릭 시 실행
+router.push({ path: '/troubleshootings/new', query: { errorId } })
+```
+
+에러 ID를 전달하면 에러별 목록으로 소유권을 확인하고 해당 에러로 연결을 고정합니다. 첫 기록이면 에러 번호를 표시합니다.
+사이드바에서 직접 작성할 때는 팀원 API `GET /api/errors`가 로그인 회원의 에러를 `data: [{ id, title }]` 또는 `data.content` 배열로 반환해야 합니다. 페이지를 나누는 경우 현재는 반환된 페이지만 표시하므로 추가 조회 규약을 협의해야 합니다.
+현재 브랜치에는 에러 CRUD와 에러 상세 화면이 없어 목록 API가 없으면 연동 안내를 표시합니다. 에러 상세의 버튼·목록 연결, AI 분석, 대시보드 통계는 팀원 작업 범위입니다.
+코드 비교는 반대편에 없는 줄을 강조하며 줄 이동이나 반복 횟수 차이는 계산하지 않습니다.
 
 ### Dashboard
 
