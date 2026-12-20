@@ -1,5 +1,6 @@
 package com.devlogix.troubleshooting.domain;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -13,12 +14,19 @@ public class Troubleshooting {
     private String errorTitle;
     private String language;
     private String framework;
+    @Schema(description = "트러블슈팅 제목")
     private String title;
+    @Schema(description = "문제 재현 및 해결 과정")
     private String resolutionNote;
+    @Schema(description = "개선 전 코드")
     private String originalCode;
+    @Schema(description = "실제로 적용한 개선 후 코드 (AI 제안과 구분)")
     private String improvedCode;
+    @Schema(description = "WHY 기록 (필수) · 이 방법을 선택한 이유")
     private String improvementReason;
+    @Schema(description = "개선 후 확인한 효과")
     private String improvementEffect;
+    @Schema(description = "현재 회원의 즐겨찾기 등록 여부")
     private Boolean isFavorite;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

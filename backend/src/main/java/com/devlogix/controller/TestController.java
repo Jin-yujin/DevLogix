@@ -7,6 +7,7 @@ import com.devlogix.mapper.TestMapper;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@org.springframework.context.annotation.Profile("(dev | test) & !prod")
 @RestController
 public class TestController {
 

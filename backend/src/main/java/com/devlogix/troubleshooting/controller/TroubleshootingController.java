@@ -3,6 +3,10 @@ package com.devlogix.troubleshooting.controller;
 import com.devlogix.common.exception.BusinessException;
 import com.devlogix.common.exception.ErrorCode;
 import com.devlogix.common.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.devlogix.troubleshooting.domain.Troubleshooting;
 import com.devlogix.troubleshooting.dto.FavoriteRequest;
 import com.devlogix.troubleshooting.dto.TroubleshootingRequest;
@@ -16,6 +20,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "Troubleshooting")
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
@@ -23,48 +29,134 @@ public class TroubleshootingController {
 
     private final TroubleshootingService service;
 
+    @Operation(summary = "트러블슈팅 등록", operationId = "create",
+            description = "본인 에러에 해결 과정과 WHY를 기록합니다. 에러 상태는 변경하지 않습니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "트러블슈팅 등록 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/ERROR_RECORD_NOT_FOUND")
     @PostMapping("/errors/{errorId}/troubleshootings")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<Troubleshooting> create(@AuthenticationPrincipal Jwt jwt, @PathVariable String errorId,
-                                              @Valid @RequestBody TroubleshootingRequest body) {
+    public ApiResponse<Troubleshooting> create(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 에러 기록 ID (양의 정수)", example = "17") @PathVariable String errorId,
+            @Valid @RequestBody TroubleshootingRequest body) {
         return ApiResponse.success("트러블슈팅 등록 성공", service.create(user(jwt), positive(errorId), body));
     }
 
+    @Operation(summary = "에러별 목록 조회", operationId = "byError",
+            description = "본인 에러에 연결된 기록을 최신순으로 반환합니다. WHY는 최대 180자이며 코드와 해결 과정, 효과는 상세에서 조회합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "에러별 트러블슈팅 조회 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/ERROR_RECORD_NOT_FOUND")
     @GetMapping("/errors/{errorId}/troubleshootings")
-    public ApiResponse<List<Troubleshooting>> byError(@AuthenticationPrincipal Jwt jwt, @PathVariable String errorId) {
+    public ApiResponse<List<Troubleshooting>> byError(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 에러 기록 ID (양의 정수)", example = "17") @PathVariable String errorId) {
         return ApiResponse.success("에러별 트러블슈팅 조회 성공", service.list(user(jwt), positive(errorId), false));
     }
 
+    @Operation(summary = "내 전체 목록 조회", operationId = "list",
+            description = "내 기록을 최신순으로 반환합니다. WHY는 최대 180자이며 코드와 해결 과정, 효과는 상세에서 조회합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "트러블슈팅 조회 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
     @GetMapping("/troubleshootings")
-    public ApiResponse<List<Troubleshooting>> list(@AuthenticationPrincipal Jwt jwt) {
+    public ApiResponse<List<Troubleshooting>> list(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success("트러블슈팅 조회 성공", service.list(user(jwt), null, false));
     }
 
+    @Operation(summary = "즐겨찾기 목록 조회", operationId = "favorites",
+            description = "내가 즐겨찾기한 기록만 최신순으로 반환합니다. WHY는 최대 180자이며 코드와 해결 과정, 효과는 상세에서 조회합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "즐겨찾기 조회 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
     @GetMapping("/troubleshootings/favorites")
-    public ApiResponse<List<Troubleshooting>> favorites(@AuthenticationPrincipal Jwt jwt) {
+    public ApiResponse<List<Troubleshooting>> favorites(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success("즐겨찾기 조회 성공", service.list(user(jwt), null, true));
     }
 
+    @Operation(summary = "트러블슈팅 상세 조회", operationId = "get",
+            description = "본인 기록의 개선 전후 코드, WHY, 해결 과정과 효과를 확인합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "트러블슈팅 상세 조회 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @GetMapping("/troubleshootings/{id}")
-    public ApiResponse<Troubleshooting> get(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+    public ApiResponse<Troubleshooting> get(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id) {
         return ApiResponse.success("트러블슈팅 상세 조회 성공", service.get(user(jwt), positive(id)));
     }
 
+    @Operation(summary = "트러블슈팅 수정", operationId = "update",
+            description = "본인 기록을 전체 교체합니다. 생략한 선택 항목은 null이 됩니다. 연결 에러와 즐겨찾기는 유지합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "트러블슈팅 수정 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @PutMapping("/troubleshootings/{id}")
-    public ApiResponse<Troubleshooting> update(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
-                                              @Valid @RequestBody TroubleshootingRequest body) {
+    public ApiResponse<Troubleshooting> update(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id,
+            @Valid @RequestBody TroubleshootingRequest body) {
         return ApiResponse.success("트러블슈팅 수정 성공", service.update(user(jwt), positive(id), body));
     }
 
+    @Operation(summary = "즐겨찾기 상태 변경", operationId = "favorite",
+            description = "본인 기록에 원하는 상태를 지정합니다. 동일 요청을 반복해도 상태는 뒤집히지 않습니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "즐겨찾기 변경 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @PatchMapping("/troubleshootings/{id}/favorite")
-    public ApiResponse<Troubleshooting> favorite(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
-                                                @Valid @RequestBody FavoriteRequest body) {
+    public ApiResponse<Troubleshooting> favorite(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id,
+            @Valid @RequestBody FavoriteRequest body) {
         return ApiResponse.success("즐겨찾기 변경 성공",
                 service.favorite(user(jwt), positive(id), body.isFavorite().asBoolean()));
     }
 
+    @Operation(summary = "트러블슈팅 삭제", operationId = "delete",
+            description = "본인 기록을 삭제합니다. 연결 에러의 상태는 변경하지 않습니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "트러블슈팅 삭제 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @DeleteMapping("/troubleshootings/{id}")
-    public ApiResponse<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+    public ApiResponse<Void> delete(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id) {
         service.delete(user(jwt), positive(id));
         return ApiResponse.success("트러블슈팅 삭제 성공");
     }

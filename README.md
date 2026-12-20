@@ -112,7 +112,7 @@ flowchart TD
 | Version Control | Git, GitLab, GitHub |
 | Development Tools | IntelliJ IDEA, VS Code, DBeaver |
 
-※ JWT, AI API, Swagger 등은 구현 예정 기술을 포함합니다.
+※ JWT와 Swagger는 구현되어 있으며 AI API 등 일부 기능은 구현 예정입니다.
 
 ---
 
@@ -286,6 +286,17 @@ erDiagram
 ---
 
 ## 🔗 REST API 명세
+
+### Swagger UI와 OpenAPI
+
+Swagger UI는 실행 중인 컨트롤러의 요청 형식과 응답 예시를 보여 주고 API를 직접 호출합니다. 아래 계획표 중 아직 구현되지 않은 API와 초기 연결 테스트 경로는 Swagger에 표시하지 않습니다.
+
+- Java 17과 Spring Boot 4.0.x에 맞춰 springdoc-openapi-starter-webmvc-ui 3.0.3을 사용합니다. [공식 호환표](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot)
+- 개발 시 백엔드에 `SPRING_PROFILES_ACTIVE=dev`를 설정하고 재시작합니다. 로컬 기본 포트 기준 [Swagger UI](http://localhost:8080/swagger-ui/index.html)와 [OpenAPI JSON](http://localhost:8080/v3/api-docs)을 사용할 수 있습니다.
+- 기본 프로필과 `prod`에서는 문서와 초기 테스트 API를 비활성화합니다. 운영에서는 `SPRING_PROFILES_ACTIVE=prod`를 사용하고 개발용 설정을 공유하지 않습니다.
+- 개발 DB에서 Auth의 회원가입과 로그인을 순서대로 **Try it out → Execute**로 호출합니다. 로그인 결과의 `data.accessToken`만 **Authorize → bearerAuth**에 입력합니다. `Bearer ` 접두사는 자동으로 추가됩니다.
+- User의 `GET /api/users/me`와 Troubleshooting의 `GET /api/troubleshootings`를 호출합니다. 쓰기 요청은 실제 연결된 DB를 변경합니다.
+- 팀원은 컨트롤러에 `@Tag`, 메서드에 `@Operation`과 실제 응답 코드, 보호 API에 `@SecurityRequirement(name = "bearerAuth")`를 적용합니다. DTO의 `@Schema`는 실제 검증 제약과 일치시킵니다. [설정과 문서화 규칙](docs/SETUP.md#swagger-ui)
 
 ### Authentication & User
 
@@ -524,7 +535,7 @@ DevLogix/
 cd backend
 ```
 
-IntelliJ IDEA에서 Gradle 프로젝트를 열고 DB_PASSWORD 환경변수를 설정한 뒤 BackendApplication을 실행합니다.
+IntelliJ IDEA에서 Gradle 프로젝트를 열고 DB_PASSWORD, JWT_SECRET 환경변수를 설정한 뒤 BackendApplication을 실행합니다. 로컬 Swagger와 연결 테스트에는 dev 프로필을 사용합니다.
 
 ```text
 http://localhost:8080

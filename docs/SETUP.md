@@ -179,6 +179,8 @@ Application 실행 구성을 생성합니다.
 - `DB_PASSWORD`에는 3단계에서 설정한 로컬 MySQL 계정의 비밀번호를 입력합니다.
 - `JWT_SECRET`에는 32바이트 이상의 난수를 표준 Base64로 인코딩한 값을 입력합니다.
 
+로컬에서 API 문서와 연결 테스트를 사용할 경우 같은 실행 구성에 `SPRING_PROFILES_ACTIVE=dev`를 추가합니다. IntelliJ의 Active profiles 입력란을 사용한다면 `dev`를 지정합니다. 설정을 바꾼 후에는 백엔드를 재시작합니다.
+
 Windows PowerShell에서 다음 명령을 실행하면 32바이트 서명 키가 생성되어 콘솔 출력 없이 클립보드에 복사됩니다.
 
 ```powershell
@@ -239,7 +241,7 @@ Axios, Pinia, Vue Router 등 프로젝트 의존성은 package.json 및 package-
 
 백엔드와 프론트엔드를 모두 실행합니다.
 
-브라우저에서 `http://localhost:5173/api/test`를 열어 Vite의 /api 프록시와 DB 연결을 확인합니다. Vite가 다른 포트를 표시했다면 해당 포트를 사용합니다.
+`dev` 프로필에서 브라우저로 `http://localhost:5173/api/test`를 열어 Vite의 /api 프록시와 DB 연결을 확인합니다. Vite가 다른 포트를 표시했다면 해당 포트를 사용합니다.
 
 정상 응답 예시:
 
@@ -264,6 +266,40 @@ DB Connection Success! Users: 0
 이메일은 100자, 닉네임은 50자, 비밀번호는 UTF-8 기준 72바이트까지 입력합니다. 비밀번호 확인은 화면에서만 검사합니다. 중복 이메일은 409, 잘못된 로그인 정보와 만료된 토큰은 401입니다. 공통 응답의 success와 message를 확인합니다.
 
 현재 브라우저는 Access Token만 localStorage에 보관합니다. 로그아웃하면 저장된 토큰과 메모리의 사용자 정보를 지웁니다. 자동 갱신은 없으며 토큰이 만료되면 다시 로그인합니다. 요청 헤더, 비밀번호와 토큰이 포함된 화면이나 로그를 공유하지 않습니다.
+
+---
+
+### Swagger UI
+
+springdoc이 실제 Spring MVC 컨트롤러에서 OpenAPI 문서를 생성합니다. Swagger UI는 이 문서를 읽어 요청 형식, 예시와 오류 응답을 표시합니다. 프론트엔드를 실행하지 않아도 백엔드에서 직접 사용할 수 있습니다.
+
+| 프로필 | Swagger UI 및 OpenAPI JSON | /api/test 및 하위 경로 |
+|---|---|---|
+| 미지정 | 비활성 | 비활성 |
+| dev | 공개 | GET 공개 |
+| test | 비활성 | GET 공개 |
+| prod (dev와 동시 지정한 경우 포함) | 비활성 | 비활성 |
+
+운영에서는 `SPRING_PROFILES_ACTIVE=prod`를 지정하고 springdoc 활성화 속성을 별도로 덮어쓰지 않습니다. 등록되지 않은 경로도 Spring Security가 먼저 처리하므로 무인증 요청은 401, 유효한 JWT를 사용한 요청은 404가 될 수 있습니다.
+
+#### 개발 서버에서 호출하기
+
+1. 4장의 백엔드 설정에 `SPRING_PROFILES_ACTIVE=dev`를 추가하고 실행합니다. PowerShell에서 실행할 경우 두 필수 환경변수를 설정한 세션에서 backend 폴더로 이동해 `$env:SPRING_PROFILES_ACTIVE = 'dev'`를 설정하고 `.\gradlew.bat bootRun`을 실행합니다.
+2. [Swagger UI](http://localhost:8080/swagger-ui/index.html)와 [OpenAPI JSON](http://localhost:8080/v3/api-docs)을 엽니다. 서버 주소가 다르면 같은 경로를 해당 백엔드 주소에 붙입니다.
+3. **Auth → POST /api/auth/signup → Try it out**에서 email, password, nickname을 테스트 계정 정보로 교체하고 **Execute**를 누릅니다. 개발 DB에 실제로 등록되며 성공은 201, 중복 이메일은 409입니다.
+4. **POST /api/auth/login**에 동일한 email과 password를 입력합니다. 200 응답의 `data.accessToken` 문자열만 복사합니다. 비밀번호나 토큰이 보이는 화면을 공유하지 않습니다.
+5. 상단 **Authorize → bearerAuth**에 따옴표와 `Bearer ` 접두사 없이 토큰만 붙여넣고 **Authorize → Close**를 누릅니다. JWT_SECRET은 입력하지 않습니다.
+6. **User → GET /api/users/me**와 **Troubleshooting → GET /api/troubleshootings**를 실행합니다. 본인 에러 ID가 있으면 에러별 조회도 확인합니다. 등록·수정·삭제는 개발 DB를 변경하므로 테스트 전용 데이터만 사용합니다.
+7. **Authorize → Logout** 후 내 정보 조회가 401인지 확인합니다. 토큰은 발급 후 1시간 동안 유효하며 만료되거나 UI를 새로고침하면 다시 인증합니다. UI에서 로그아웃해도 발급된 토큰 자체가 폐기되지는 않습니다.
+
+#### 팀원 API 문서화 규칙
+
+- 실제 구현된 `/api/**` 컨트롤러에 기능별 `@Tag`를 붙입니다. 메서드에는 `@Operation`으로 요약, 동작 설명 및 프로젝트에서 고유한 operationId를 지정합니다.
+- 보호 경로는 `@SecurityRequirement(name = "bearerAuth")`를 붙이고 서버에서 주입하는 JWT는 `@Parameter(hidden = true)`로 숨깁니다. 문서에 붙이는 어노테이션은 실제 접근 권한을 제어하지 않으므로 SecurityConfig와 일치하는지 확인합니다.
+- 경로 및 쿼리 매개변수는 `@Parameter`, DTO는 `@Schema`에 의미와 예시, 필수 여부, 길이를 기재합니다. 바이트 제한은 설명에 단위를 쓰고 검증용 getter는 `@Schema(hidden = true)`로 제외합니다.
+- 성공 응답에 Swagger의 `@io.swagger.v3.oas.annotations.responses.ApiResponse`와 `useReturnTypeSchema = true`를 사용해 기존 공통 응답의 제네릭 타입을 유지합니다. OpenApiConfig의 successExamples에 민감정보가 없는 응답 예시를 추가합니다.
+- 실제 발생하는 오류만 `ref = "#/components/responses/INVALID_INPUT"`처럼 참조합니다. 새 오류는 OpenApiConfig에 해당 ErrorCode로 등록합니다. 현재 소유권 불일치는 404이며 별도 권한 검사가 도입되는 경우에만 403을 추가합니다.
+- OpenApiTests에 경로, 메서드, 상태 코드, 인증 여부를 추가하고 경로 개수도 갱신합니다. backend에서 `.\gradlew.bat clean build`로 개발 및 운영 프로필 테스트를 함께 실행합니다.
 
 ---
 
