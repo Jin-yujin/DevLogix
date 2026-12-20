@@ -112,6 +112,18 @@ class AuthIntegrationTests extends AuthTestConfig {
     }
 
     @Test
+    void commonTestEndpointsArePublic() throws Exception {
+        mvc.perform(get("/api/test/response"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").value("DevLogix"));
+        mvc.perform(get("/api/test/exception"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("요청한 데이터를 찾을 수 없습니다."));
+    }
+
+    @Test
     void publicAndProtectedRoutes() throws Exception {
         mvc.perform(get("/api/test")).andExpect(status().isOk());
         mvc.perform(get("/api/users/me")).andExpect(status().isUnauthorized())
