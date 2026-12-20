@@ -15,3 +15,26 @@ mybatis:
 
 server:
   port: 8080
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "dev & !prod"
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    persist-authorization: false
+  paths-to-match: /api/**
+  default-produces-media-type: application/json
+  paths-to-exclude: /api/test, /api/test/**
+  override-with-generic-response: false

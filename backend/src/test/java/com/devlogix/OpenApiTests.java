@@ -1,0 +1,127 @@
+package com.devlogix;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+class OpenApiTests extends AuthTestConfig {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+
+    @Test
+    void swaggerUiIsPublic() throws Exception {
+        mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+        mvc.perform(get("/swagger-ui/swagger-initializer.js")).andExpect(status().isOk());
+        mvc.perform(get("/v3/api-docs/swagger-config")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value("/v3/api-docs"));
+        mvc.perform(get("/api/users/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/troubleshootings")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void operationsAndSecurity() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+        JsonNode doc = json.readTree(result.getResponse().getContentAsByteArray());
+        assertEquals("DevLogix API", doc.at("/info/title").asString());
+        assertEquals("v1.0.0", doc.at("/info/version").asString());
+        var scheme = doc.at("/components/securitySchemes/bearerAuth");
+        assertEquals("http", scheme.path("type").asString());
+        assertEquals("bearer", scheme.path("scheme").asString());
+        assertEquals("JWT", scheme.path("bearerFormat").asString());
+        assertTrue(doc.path("security").isEmpty());
+
+        var paths = doc.path("paths");
+        assertEquals(8, paths.size(), paths.propertyNames().toString());
+        check(paths, "/api/auth/signup", "post", "201", "400", "409");
+        check(paths, "/api/auth/login", "post", "200", "400", "401");
+        check(paths, "/api/users/me", "get", "200", "401", "404");
+        check(paths, "/api/errors/{errorId}/troubleshootings", "post", "201", "400", "401", "404");
+        check(paths, "/api/errors/{errorId}/troubleshootings", "get", "200", "400", "401", "404");
+        check(paths, "/api/troubleshootings", "get", "200", "401");
+        check(paths, "/api/troubleshootings/favorites", "get", "200", "401");
+        for (String method : Set.of("get", "put", "delete")) {
+            check(paths, "/api/troubleshootings/{id}", method, "200", "400", "401", "404");
+        }
+        check(paths, "/api/troubleshootings/{id}/favorite", "patch", "200", "400", "401", "404");
+        assertFalse(paths.toString().contains("/api/test"));
+    }
+
+    private void check(JsonNode paths, String path, String method, String success, String... errors) {
+        var op = paths.path(path).path(method);
+        String label = method + " " + path;
+        assertFalse(op.isMissingNode(), label);
+        assertEquals(!path.startsWith("/api/auth/"), op.path("security").path(0).has("bearerAuth"), label);
+        assertEquals(path.contains("{") ? 1 : 0, op.path("parameters").size(), label);
+        assertEquals(Set.of("post", "put", "patch").contains(method), op.has("requestBody"), label);
+        var responses = op.path("responses");
+        assertEquals(errors.length + 1, responses.size(), label + responses.propertyNames());
+        for (String error : errors) assertTrue(responses.path(error).has("$ref"), label + error);
+        var content = responses.path(success).path("content");
+        assertFalse(content.isEmpty(), label);
+        var media = content.path("application/json");
+        assertTrue(media.has("schema"), label);
+        assertTrue(media.at("/example/success").asBoolean(), label);
+    }
+
+    @Test
+    void responseExamplesAndRequestBodies() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+        var doc = json.readTree(result.getResponse().getContentAsByteArray());
+        var paths = doc.path("paths");
+        for (var path : paths) {
+            for (var operation : path) {
+                if (operation.has("requestBody")) {
+                    var body = operation.path("requestBody");
+                    assertTrue(body.path("required").asBoolean());
+                    assertTrue(body.path("content").path("application/json").path("schema").has("$ref"));
+                }
+                for (var response : operation.path("responses")) {
+                    if (!response.has("$ref")) continue;
+                    var target = doc.at(response.path("$ref").asString().substring(1));
+                    var example = target.path("content").path("application/json").path("example");
+                    assertTrue(example.path("success").isBoolean());
+                    assertFalse(example.path("success").asBoolean());
+                    assertFalse(example.path("message").asString().isBlank());
+                }
+            }
+        }
+        var login = paths.path("/api/auth/login").path("post").path("responses").path("200")
+                .path("content").path("application/json");
+        assertEquals("<발급된 JWT>", login.at("/example/data/accessToken").asString());
+        assertTrue(login.at("/schema/$ref").asString().contains("LoginResponse"));
+        assertFalse(doc.toString().contains("JWT_SECRET"));
+    }
+
+    @Test
+    void actualRequestSchemas() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
+        var schemas = json.readTree(result.getResponse().getContentAsByteArray()).at("/components/schemas");
+        assertEquals(100, schemas.at("/SignupRequest/properties/email/maxLength").asInt());
+        assertEquals(50, schemas.at("/SignupRequest/properties/nickname/maxLength").asInt());
+        assertEquals(3, schemas.at("/SignupRequest/required").size());
+        assertEquals(2, schemas.at("/LoginRequest/required").size());
+        var record = schemas.path("TroubleshootingRequest");
+        assertEquals(6, record.path("properties").size());
+        assertEquals(200, record.at("/properties/title/maxLength").asInt());
+        assertTrue(record.path("required").toString().contains("improvementReason"));
+        assertTrue(record.path("required").toString().contains("title"));
+        assertEquals(1, schemas.at("/FavoriteRequest/properties").size());
+        assertEquals("boolean", schemas.at("/FavoriteRequest/properties/isFavorite/type").asString());
+        assertEquals("isFavorite", schemas.at("/FavoriteRequest/required/0").asString());
+    }
+}
