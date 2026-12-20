@@ -172,11 +172,27 @@ Application 실행 구성을 생성합니다.
 | Name | DevLogix Backend |
 | JDK | Java 17 |
 | Main Class | com.devlogix.BackendApplication |
-| Environment Variables | DB_PASSWORD=본인의 DB 비밀번호 |
+| Environment Variables | 아래 두 변수를 각각 등록 |
 
 실행 구성에 backend의 main 모듈을 선택합니다.
 
-비밀번호가 포함된 실행 구성은 Git에 공유하지 않습니다.
+- `DB_PASSWORD`에는 3단계에서 설정한 로컬 MySQL 계정의 비밀번호를 입력합니다.
+- `JWT_SECRET`에는 32바이트 이상의 난수를 표준 Base64로 인코딩한 값을 입력합니다.
+
+Windows PowerShell에서 다음 명령을 실행하면 32바이트 서명 키가 생성되어 콘솔 출력 없이 클립보드에 복사됩니다.
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($bytes)
+    [Convert]::ToBase64String($bytes) | Set-Clipboard
+} finally {
+    $rng.Dispose()
+}
+```
+
+IntelliJ의 JWT_SECRET 값에 붙여넣은 뒤 클립보드와 기록을 지웁니다. 같은 서버에서는 재시작해도 동일한 키를 사용합니다. 키를 바꾸면 기존 토큰이 무효화됩니다. 두 값은 백엔드 전용이며 공유 실행 구성, Git, 프론트엔드 VITE_ 변수에 넣지 않습니다.
 
 ### 4-5. 서버 실행
 
@@ -223,7 +239,7 @@ Axios, Pinia, Vue Router 등 프로젝트 의존성은 package.json 및 package-
 
 백엔드와 프론트엔드를 모두 실행합니다.
 
-초기 프로젝트에서는 프론트엔드의 서버 연결 테스트 버튼을 클릭하여 연결 상태를 확인할 수 있습니다.
+브라우저에서 `http://localhost:5173/api/test`를 열어 Vite의 /api 프록시와 DB 연결을 확인합니다. Vite가 다른 포트를 표시했다면 해당 포트를 사용합니다.
 
 정상 응답 예시:
 
@@ -233,7 +249,21 @@ DB Connection Success! Users: 0
 
 회원 수는 로컬 데이터베이스 상태에 따라 달라질 수 있습니다.
 
-해당 테스트 화면과 API는 초기 개발 환경 확인용이며 실제 서비스 기능 구현 이후 제거될 예정입니다.
+### 6-1. 회원 인증 확인
+
+프론트엔드에서 `/signup`으로 이동해 테스트 계정을 만들고 `/login`에서 로그인합니다. 대시보드의 닉네임과 새로고침 후 로그인 유지를 확인합니다. 로그아웃 후 `/favorites`에 직접 접근하면 로그인 화면이 표시됩니다.
+
+직접 호출할 때는 백엔드 주소 `http://localhost:8080`에 아래 경로를 붙입니다. POST 요청은 `Content-Type: application/json`을 사용합니다.
+
+| 요청 | 입력 | 성공 응답 |
+|---|---|---|
+| POST /api/auth/signup | JSON 문자열 필드 email, nickname, password | 201, 가입 완료 |
+| POST /api/auth/login | JSON 문자열 필드 email, password | 200, data.accessToken |
+| GET /api/users/me | Authorization 헤더에 `Bearer <발급받은 accessToken>` | 200, data.id, data.email, data.nickname |
+
+이메일은 100자, 닉네임은 50자, 비밀번호는 UTF-8 기준 72바이트까지 입력합니다. 비밀번호 확인은 화면에서만 검사합니다. 중복 이메일은 409, 잘못된 로그인 정보와 만료된 토큰은 401입니다. 공통 응답의 success와 message를 확인합니다.
+
+현재 브라우저는 Access Token만 localStorage에 보관합니다. 로그아웃하면 저장된 토큰과 메모리의 사용자 정보를 지웁니다. 자동 갱신은 없으며 토큰이 만료되면 다시 로그인합니다. 요청 헤더, 비밀번호와 토큰이 포함된 화면이나 로그를 공유하지 않습니다.
 
 ---
 

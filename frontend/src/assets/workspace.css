@@ -1,0 +1,127 @@
+.workspace {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.workspace aside {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: auto;
+  padding: 0 18px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.workspace header,
+.workspace footer,
+.workspace nav a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.workspace aside header {
+  padding: 26px 8px;
+  justify-content: space-between;
+}
+.workspace nav {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 48px;
+}
+.workspace nav a {
+  color: #bac4d3;
+  border-radius: 9px;
+  padding: 13px 14px;
+  font-weight: 500;
+}
+.workspace nav a:hover {
+  background: #ffffff08;
+  color: white;
+}
+.workspace nav .router-link-active {
+  color: #c9b5ff;
+  background: #8b5cf626;
+}
+.workspace footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding: 20px 4px;
+}
+.workspace footer strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace footer button {
+  margin-left: auto;
+}
+.avatar {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #483677;
+  color: #e1d8ff;
+  font-weight: 700;
+}
+.workspace main {
+  --space: clamp(22px, 4vw, 64px);
+}
+.workspace main header {
+  padding: 24px var(--space);
+  border-bottom: 1px solid var(--border);
+}
+.workspace h1 {
+  font-size: 24px;
+}
+.placeholder {
+  margin: var(--space);
+  padding: 80px 24px;
+  text-align: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 16px;
+}
+.placeholder svg {
+  color: var(--accent);
+  width: 36px;
+  height: 36px;
+}
+.placeholder h2 {
+  margin: 16px 0 8px;
+  font-size: 22px;
+}
+.mobile {
+  display: none;
+}
+@media (max-width: 760px) {
+  .workspace {
+    display: block;
+  }
+  .workspace aside {
+    display: none;
+    position: fixed;
+    width: min(310px, 90vw);
+    z-index: 2;
+  }
+  .workspace.open aside,
+  .mobile {
+    display: flex;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: #030712ad;
+  }
+  .workspace main header {
+    padding: 14px 18px;
+  }
+  .workspace h1 {
+    font-size: 21px;
+  }
+}
