@@ -48,7 +48,15 @@ onUnmounted(() => mobile?.removeEventListener('change', closeMenu))
         </button>
       </header>
       <nav aria-label="주 메뉴">
-        <RouterLink v-for="page in pages" :key="page.path" :to="'/' + page.path" @click="closeMenu">
+        <RouterLink
+          v-for="page in pages"
+          :class="{
+            'router-link-active': route.meta.recordPage && page.path === 'troubleshootings',
+          }"
+          :key="page.path"
+          :to="'/' + page.path"
+          @click="closeMenu"
+        >
           <AppIcon :name="page.icon" />{{ page.label }}
         </RouterLink>
       </nav>
@@ -74,7 +82,7 @@ onUnmounted(() => mobile?.removeEventListener('change', closeMenu))
         </button>
         <h1>{{ route.meta.title }}</h1>
       </header>
-      <RouterView />
+      <RouterView :key="route.meta.recordPage ? route.fullPath : route.path" />
     </main>
   </div>
 </template>
