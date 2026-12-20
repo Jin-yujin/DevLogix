@@ -112,7 +112,7 @@ flowchart TD
 | Version Control | Git, GitLab, GitHub |
 | Development Tools | IntelliJ IDEA, VS Code, DBeaver |
 
-※ JWT와 Swagger는 구현되어 있으며 AI API 등 일부 기능은 구현 예정입니다.
+※ JWT, Swagger, 에러 기록 및 GMS 분석 백엔드를 구현했습니다. 에러·AI 화면과 대시보드는 후속 작업입니다.
 
 ---
 
@@ -401,8 +401,8 @@ router.push({ path: '/troubleshootings/new', query: { errorId } })
 ```
 
 에러 ID를 전달하면 에러별 목록으로 소유권을 확인하고 해당 에러로 연결을 고정합니다. 첫 기록이면 에러 번호를 표시합니다.
-사이드바에서 직접 작성할 때는 팀원 API `GET /api/errors`가 로그인 회원의 에러를 `data: [{ id, title }]` 또는 `data.content` 배열로 반환해야 합니다. 페이지를 나누는 경우 현재는 반환된 페이지만 표시하므로 추가 조회 규약을 협의해야 합니다.
-현재 브랜치에는 에러 CRUD와 에러 상세 화면이 없어 목록 API가 없으면 연동 안내를 표시합니다. 에러 상세의 버튼·목록 연결, AI 분석, 대시보드 통계는 팀원 작업 범위입니다.
+사이드바에서 직접 작성하면 `GET /api/errors`의 `data` 배열에서 본인 에러를 선택합니다. 에러 상세의 버튼·목록 연결과 AI·대시보드 화면은 후속 작업입니다.
+[에러 기록·AI 분석 통합 가이드](docs/INTEGRATION.md)에서 API 예시, GMS 설정, Swagger 검증 및 Vue 연동 방법을 확인할 수 있습니다.
 코드 비교는 반대편에 없는 줄을 강조하며 줄 이동이나 반복 횟수 차이는 계산하지 않습니다.
 
 ### Dashboard

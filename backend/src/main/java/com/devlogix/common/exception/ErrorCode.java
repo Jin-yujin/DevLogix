@@ -30,6 +30,7 @@ public enum ErrorCode {
     TROUBLESHOOTING_NOT_FOUND(HttpStatus.NOT_FOUND, "트러블슈팅 기록을 찾을 수 없습니다."),
 
     // AI 관련 오류
+    AI_SENSITIVE_INPUT(HttpStatus.BAD_REQUEST, "비밀번호나 API Key 등 민감정보를 제거해 주세요."),
     AI_ANALYSIS_FAILED(HttpStatus.BAD_GATEWAY, "AI 분석에 실패했습니다."),
     AI_ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 분석 결과를 찾을 수 없습니다.");
 

@@ -39,6 +39,7 @@ public class OpenApiConfig {
         error(components, ErrorCode.DUPLICATE_EMAIL, "이미 가입된 이메일");
         error(components, ErrorCode.INVALID_CREDENTIALS, "이메일 또는 비밀번호 불일치");
         error(components, ErrorCode.UNAUTHORIZED, "토큰 누락, 만료 또는 검증 실패");
+        error(components, ErrorCode.AI_ANALYSIS_FAILED, "GMS 설정, 통신 또는 분석 결과 오류");
         error(components, ErrorCode.USER_NOT_FOUND, "토큰에 해당하는 회원 없음");
         error(components, ErrorCode.ERROR_RECORD_NOT_FOUND, "에러 기록이 없거나 다른 회원의 기록");
         error(components, ErrorCode.TROUBLESHOOTING_NOT_FOUND, "트러블슈팅이 없거나 다른 회원의 기록");
@@ -72,7 +73,12 @@ public class OpenApiConfig {
             if (response == null || response.getContent() == null) return;
             Object data;
             switch (operation.getOperationId()) {
-                case "signup", "delete" -> data = null;
+                case "errorCreate", "errorUpdate", "errorFindById" -> data = errorExample("UNSOLVED");
+                case "errorUpdateStatus" -> data = errorExample("SOLVED");
+                case "errorFindAll" -> data = List.of(errorExample("UNSOLVED"));
+                case "aiAnalyze" -> data = analysisExample();
+                case "aiFindAll" -> data = List.of(analysisExample());
+                case "signup", "delete", "errorDelete" -> data = null;
                 case "login" -> data = Map.of("accessToken", "<발급된 JWT>");
                 case "me" -> data = Map.of("id", 1, "email", "member@example.com", "nickname", "Developer");
                 case "list", "byError", "favorites" ->
@@ -84,6 +90,20 @@ public class OpenApiConfig {
             response.getContent().values().forEach(media ->
                     media.setExample(envelope(true, response.getDescription(), data)));
         }));
+    }
+
+    private Map<String, Object> errorExample(String status) {
+        return Map.of("id", 17, "userId", 1, "title", "검색 결과 렌더링 오류", "language", "JavaScript",
+                "framework", "Vue", "errorMessage", "Cannot read properties of undefined",
+                "codeSnippet", "rows[0].name", "status", status,
+                "createdAt", "2026-12-21T12:00:00", "updatedAt", "2026-12-21T12:00:00");
+    }
+
+    private Map<String, Object> analysisExample() {
+        return Map.of("id", 3, "errorRecordId", 17, "rootCause", "검색 결과가 비어 있습니다.",
+                "explanation", "첫 번째 항목이 없어 속성을 읽을 수 없습니다.",
+                "solution", "항목이 있는지 확인하세요.", "suggestedCode", "rows[0]?.name ?? ''",
+                "modelName", "gpt-4o-mini", "createdAt", "2026-12-21T12:05:00");
     }
 
     private Map<String, Object> recordExample(boolean summary, boolean favorite) {
