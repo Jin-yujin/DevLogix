@@ -46,7 +46,7 @@ class OpenApiTests extends AuthTestConfig {
         assertTrue(doc.path("security").isEmpty());
 
         var paths = doc.path("paths");
-        assertEquals(13, paths.size(), paths.propertyNames().toString());
+        assertEquals(14, paths.size(), paths.propertyNames().toString());
         check(paths, "/api/auth/signup", "post", "201", "400", "409");
         check(paths, "/api/auth/login", "post", "200", "400", "401");
         check(paths, "/api/users/me", "get", "200", "401", "404");
@@ -66,6 +66,7 @@ class OpenApiTests extends AuthTestConfig {
         check(paths, "/api/errors/{id}/status", "patch", "200", "400", "401", "404");
         check(paths, "/api/errors/{id}/analyze", "post", "201", "400", "401", "404", "502");
         check(paths, "/api/errors/{id}/analyses", "get", "200", "400", "401", "404");
+	check(paths, "/api/dashboard", "get", "200", "400", "401");
         assertEquals("Error Records", paths.path("/api/errors").at("/get/tags/0").asString());
         assertEquals("AI Analysis", paths.path("/api/errors/{id}/analyze").at("/post/tags/0").asString());
         assertEquals(3, doc.at("/components/schemas/ErrorRequest/required").size());
@@ -77,7 +78,13 @@ class OpenApiTests extends AuthTestConfig {
         String label = method + " " + path;
         assertFalse(op.isMissingNode(), label);
         assertEquals(!path.startsWith("/api/auth/"), op.path("security").path(0).has("bearerAuth"), label);
-        assertEquals(path.equals("/api/errors") && method.equals("get") ? 3 : path.contains("{") ? 1 : 0, op.path("parameters").size(), label);
+        assertEquals(
+        path.equals("/api/errors") && method.equals("get") ? 3
+                : path.equals("/api/dashboard") ? 1
+                : path.contains("{") ? 1 : 0,
+        op.path("parameters").size(),
+        label
+);
         assertEquals(!path.endsWith("/analyze") && Set.of("post", "put", "patch").contains(method), op.has("requestBody"), label);
         var responses = op.path("responses");
         assertEquals(errors.length + 1, responses.size(), label + responses.propertyNames());
