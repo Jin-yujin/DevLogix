@@ -77,6 +77,23 @@ public class OpenApiConfig {
                 case "errorUpdateStatus" -> data = errorExample("SOLVED");
                 case "errorFindAll" -> data = List.of(errorExample("UNSOLVED"));
                 case "aiAnalyze" -> data = analysisExample();
+case "dashboardGet" -> data = Map.of(
+        "totalErrors", 3,
+        "totalTroubleshootings", 2,
+        "solvedErrors", 2,
+        "unsolvedErrors", 1,
+        "resolutionRate", 66.7,
+        "favoriteCount", 1,
+        "languageStats", List.of(
+                Map.of("language", "Java", "count", 2),
+                Map.of("language", "Python", "count", 1)
+        ),
+        "dailyStats", List.of(
+                Map.of("date", "2026-12-20", "count", 1),
+                Map.of("date", "2026-12-21", "count", 0),
+                Map.of("date", "2026-12-22", "count", 2)
+        )
+);
                 case "aiFindAll" -> data = List.of(analysisExample());
                 case "signup", "delete", "errorDelete" -> data = null;
                 case "login" -> data = Map.of("accessToken", "<발급된 JWT>");
