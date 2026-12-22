@@ -46,7 +46,7 @@ class OpenApiTests extends AuthTestConfig {
         assertTrue(doc.path("security").isEmpty());
 
         var paths = doc.path("paths");
-        assertEquals(14, paths.size(), paths.propertyNames().toString());
+        assertEquals(15, paths.size(), paths.propertyNames().toString());
         check(paths, "/api/auth/signup", "post", "201", "400", "409");
         check(paths, "/api/auth/login", "post", "200", "400", "401");
         check(paths, "/api/users/me", "get", "200", "401", "404");
@@ -66,10 +66,15 @@ class OpenApiTests extends AuthTestConfig {
         check(paths, "/api/errors/{id}/status", "patch", "200", "400", "401", "404");
         check(paths, "/api/errors/{id}/analyze", "post", "201", "400", "401", "404", "502");
         check(paths, "/api/errors/{id}/analyses", "get", "200", "400", "401", "404");
+        check(paths, "/api/errors/{errorId}/troubleshootings/improvement-analysis",
+                "post", "200", "400", "401", "404", "502");
 	check(paths, "/api/dashboard", "get", "200", "400", "401");
         assertEquals("Error Records", paths.path("/api/errors").at("/get/tags/0").asString());
         assertEquals("AI Analysis", paths.path("/api/errors/{id}/analyze").at("/post/tags/0").asString());
-        assertEquals(3, doc.at("/components/schemas/ErrorRequest/required").size());
+        assertEquals("Troubleshooting AI",
+                paths.path("/api/errors/{errorId}/troubleshootings/improvement-analysis")
+                        .at("/post/tags/0").asString());
+        assertEquals(2, doc.at("/components/schemas/ErrorRequest/required").size());
         assertFalse(paths.toString().contains("/api/test"));
     }
 
@@ -141,5 +146,11 @@ class OpenApiTests extends AuthTestConfig {
         assertEquals(1, schemas.at("/FavoriteRequest/properties").size());
         assertEquals("boolean", schemas.at("/FavoriteRequest/properties/isFavorite/type").asString());
         assertEquals("isFavorite", schemas.at("/FavoriteRequest/required/0").asString());
+        assertTrue(schemas.at("/ErrorRequest/properties/details/items/$ref").asString()
+                .contains("ErrorDetailRequest"));
+        assertEquals(3, schemas.at("/ErrorDetailRequest/properties").size());
+        assertEquals(4, schemas.at("/ImprovementAnalysisRequest/properties").size());
+        assertEquals(2, schemas.at("/ImprovementAnalysisRequest/required").size());
+        assertEquals(6, schemas.at("/ImprovementAnalysisResponse/properties").size());
     }
 }

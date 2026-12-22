@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -80,8 +81,9 @@ class ErrorRecordTests extends AuthTestConfig {
                             }
                             """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.title")
-                        .value("NullPointerException"));
+                .andExpect(jsonPath("$.data.title").value("NullPointerException"))
+                .andExpect(jsonPath("$.data.details.length()").value(1))
+                .andExpect(jsonPath("$.data.details[0].errorMessage").value("Object is null"));
 
         Long id = jdbcTemplate.queryForObject("""
                 SELECT e.id
@@ -110,7 +112,8 @@ class ErrorRecordTests extends AuthTestConfig {
         mockMvc.perform(get("/api/errors/{id}", id)
                         .header("Authorization", token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.language").value("Java"));
+                .andExpect(jsonPath("$.data.language").value("Java"))
+                .andExpect(jsonPath("$.data.details[0].sortOrder").value(0));
 
         // 5. 다른 사용자의 기록 접근 차단 테스트
         mockMvc.perform(get("/api/errors/{id}", id)
@@ -131,8 +134,9 @@ class ErrorRecordTests extends AuthTestConfig {
                             }
                             """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.title")
-                        .value("Updated Error"));
+                .andExpect(jsonPath("$.data.title").value("Updated Error"))
+                .andExpect(jsonPath("$.data.details.length()").value(1))
+                .andExpect(jsonPath("$.data.errorMessage").value("Updated message"));
 
         // 7. 해결 상태 변경 테스트
         mockMvc.perform(patch("/api/errors/{id}/status", id)
@@ -189,6 +193,72 @@ class ErrorRecordTests extends AuthTestConfig {
                 "SELECT COUNT(*) FROM troubleshootings WHERE error_record_id=?", Integer.class, id));
         org.junit.jupiter.api.Assertions.assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM ai_analyses WHERE error_record_id=?", Integer.class, id));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM error_details WHERE error_record_id=?", Integer.class, id));
+    }
+
+    @Test
+    void multipleDetailsAreOrderedSearchableAndReplacedTransactionally() throws Exception {
+        String path = "/api/errors";
+        mockMvc.perform(post(path).header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "title": "multi-file issue",
+                                  "language": "JavaScript",
+                                  "details": [
+                                    {"filePath":"src/first.js","errorMessage":"CHAIN failure in first","codeSnippet":"callNext()"},
+                                    {"filePath":"src/second.js","errorMessage":"CHAIN failure in second","codeSnippet":"readValue()"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.details.length()").value(2))
+                .andExpect(jsonPath("$.data.details[0].sortOrder").value(0))
+                .andExpect(jsonPath("$.data.details[1].sortOrder").value(1))
+                .andExpect(jsonPath("$.data.errorMessage").value("CHAIN failure in first"));
+
+        Long id = jdbcTemplate.queryForObject(
+                "SELECT id FROM error_records WHERE title = 'multi-file issue'", Long.class);
+        assertEquals("callNext()", jdbcTemplate.queryForObject(
+                "SELECT code_snippet FROM error_records WHERE id = ?", String.class, id));
+
+        mockMvc.perform(get(path).header("Authorization", token).param("keyword", "CHAIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+        mockMvc.perform(get(path).header("Authorization", token).param("keyword", "src/second.js"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+        mockMvc.perform(get(path + "/{id}", id).header("Authorization", otherToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put(path + "/{id}", id).header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "title": "multi-file issue",
+                                  "language": "JavaScript",
+                                  "details": [
+                                    {"filePath":"src/replacement.js","errorMessage":"replacement","codeSnippet":"fixed()"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.details.length()").value(1))
+                .andExpect(jsonPath("$.data.details[0].filePath").value("src/replacement.js"));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM error_details WHERE error_record_id = ?", Integer.class, id));
+        assertEquals("replacement", jdbcTemplate.queryForObject(
+                "SELECT error_message FROM error_records WHERE id = ?", String.class, id));
+
+        for (String invalid : new String[]{
+                "{\"title\":\"empty details\",\"language\":\"Java\",\"details\":[]}",
+                "{\"title\":\"missing message\",\"language\":\"Java\",\"details\":[{\"filePath\":\"x.js\"}]}"
+        }) {
+            mockMvc.perform(post(path).header("Authorization", token)
+                            .contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     @Test

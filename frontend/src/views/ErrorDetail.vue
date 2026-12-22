@@ -1,6 +1,6 @@
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getError,
@@ -9,12 +9,14 @@ import {
 } from '../api/errors.js'
 import { recordsForError } from '../api/troubleshooting.js'
 import AiAnalysisPanel from '../components/errors/AiAnalysisPanel.vue'
+import { getErrorDetails } from '../components/errors/errorDetails.js'
 
 const route = useRoute()
 const router = useRouter()
 const id = route.params.id
 
 const record = ref(null)
+const details = computed(() => getErrorDetails(record.value))
 const solutions = ref([])
 
 const loading = ref(false)
@@ -201,23 +203,24 @@ onMounted(load)
 
       </div>
 
-      <!-- 에러 메시지 -->
-      <div class="ts-panel">
-        <h3>에러 메시지</h3>
-
-        <pre class="error-message">{{ record.errorMessage }}</pre>
-      </div>
-
-      <!-- 에러 발생 코드 -->
-      <div class="ts-panel">
-        <h3>관련 코드</h3>
-
-        <pre v-if="record.codeSnippet" class="code-block">{{ record.codeSnippet }}</pre>
-
-        <p v-else class="ts-text muted">
-          등록된 코드가 없습니다.
-        </p>
-      </div>
+      <section class="ts-panel ts-fields">
+        <h3>에러 상세 정보 ({{ details.length }})</h3>
+        <article
+          v-for="(detail, index) in details"
+          :key="detail.id ?? index"
+          class="error-detail-card"
+        >
+          <div class="ts-row">
+            <h4>Error #{{ index + 1 }}</h4>
+            <span class="ts-tag">{{ detail.filePath || '파일 경로 미지정' }}</span>
+          </div>
+          <h4>에러 메시지</h4>
+          <pre class="error-message">{{ detail.errorMessage }}</pre>
+          <h4>관련 코드</h4>
+          <pre v-if="detail.codeSnippet" class="code-block">{{ detail.codeSnippet }}</pre>
+          <p v-else class="ts-text muted">등록된 코드가 없습니다.</p>
+        </article>
+      </section>
 
       <!-- AI 분석 영역 -->
       <AiAnalysisPanel
@@ -328,6 +331,28 @@ onMounted(load)
 
 .muted {
   color: var(--muted);
+}
+
+.error-detail-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #11182780;
+}
+
+.error-detail-card h4 {
+  color: #c4b5fd;
+}
+
+.error-detail-card .ts-tag,
+.error-detail-card pre {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .solution-link {

@@ -1,11 +1,13 @@
 <script setup>
-import { reactive, ref, nextTick, onMounted } from 'vue'
+import { computed, reactive, ref, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges.js'
 import { textFields, validateRecord } from '../components/troubleshooting/fields'
 import {
   createRecord,
   updateRecord,
+  analyzeImprovement,
   getRecord,
   errorOptions,
   recordsForError,
@@ -26,8 +28,40 @@ const loading = ref(true)
 const saving = ref(false)
 const failure = ref('')
 const saveFailure = ref('')
+const analysisLoading = ref(false)
+const analysisError = ref('')
+const analysisResult = ref(null)
+const analysisSnapshot = ref('')
+const analysisNotice = ref('')
 const editor = ref(null)
 const back = id ? '/troubleshootings/' + id : '/troubleshootings'
+const { markClean, markSaved } = useUnsavedChanges(
+  () => ({ errorId: selected.value, ...form }),
+  saving,
+  '작성 중인 내용이 있습니다. 페이지를 이동하면 입력한 내용이 사라집니다. 이동할까요?',
+)
+const analysisInput = () => ({
+  errorId: selected.value,
+  originalCode: form.originalCode,
+  improvedCode: form.improvedCode,
+  resolutionNote: form.resolutionNote,
+  improvementReason: form.improvementReason,
+})
+const analysisStale = computed(
+  () => Boolean(analysisResult.value) && JSON.stringify(analysisInput()) !== analysisSnapshot.value,
+)
+const effectAlreadyApplied = computed(
+  () =>
+    Boolean(analysisResult.value?.suggestedEffect) &&
+    form.improvementEffect.includes(analysisResult.value.suggestedEffect.trim()),
+)
+const analysisFields = [
+  { key: 'summary', label: '개선 내용 요약' },
+  { key: 'stability', label: '안정성 개선' },
+  { key: 'performance', label: '성능 관련 개선 가능성' },
+  { key: 'maintainability', label: '가독성 및 유지보수성' },
+  { key: 'considerations', label: '추가 고려 사항' },
+]
 
 async function load() {
   loading.value = true
@@ -55,12 +89,52 @@ async function load() {
         : error.message
   } finally {
     loading.value = false
+    if (!failure.value) markClean()
   }
 }
+
+async function analyzeEffect() {
+  if (analysisLoading.value || saving.value || loading.value) return
+  analysisError.value = ''
+  analysisNotice.value = ''
+
+  if (!validId(selected.value)) {
+    analysisError.value = '연결할 에러 기록을 먼저 선택해 주세요.'
+    return
+  }
+  if (!form.originalCode.trim() || !form.improvedCode.trim()) {
+    analysisError.value = 'Before와 After 코드를 모두 입력해 주세요.'
+    return
+  }
+  if (form.originalCode === form.improvedCode) {
+    analysisError.value = 'Before와 After 코드가 동일해 분석할 변경 사항이 없습니다.'
+    return
+  }
+
+  const submittedInput = analysisInput()
+  analysisLoading.value = true
+  try {
+    analysisResult.value = await analyzeImprovement(submittedInput.errorId, submittedInput)
+    analysisSnapshot.value = JSON.stringify(submittedInput)
+  } catch (error) {
+    analysisError.value = error.message
+  } finally {
+    analysisLoading.value = false
+  }
+}
+
+function applySuggestedEffect() {
+  if (!analysisResult.value || analysisStale.value || effectAlreadyApplied.value) return
+  const suggestion = analysisResult.value.suggestedEffect.trim()
+  const existing = form.improvementEffect.trimEnd()
+  form.improvementEffect = existing ? existing + '\n\n' + suggestion : suggestion
+  analysisNotice.value = '추천 문장을 개선 효과에 추가했습니다. 내용을 확인하고 직접 수정할 수 있습니다.'
+}
+
 onMounted(load)
 
 async function save() {
-  if (saving.value || loading.value) return
+  if (saving.value || loading.value || analysisLoading.value) return
   saveFailure.value = ''
   errors.value = validateRecord(form)
   if (!validId(selected.value)) errors.value.errorId = '연결할 에러를 선택해 주세요.'
@@ -72,7 +146,10 @@ async function save() {
   saving.value = true
   try {
     const saved = id ? await updateRecord(id, form) : await createRecord(selected.value, form)
-    if (editor.value) await router.replace('/troubleshootings/' + saved.id)
+    if (editor.value) {
+      markSaved()
+      await router.replace('/troubleshootings/' + saved.id)
+    }
   } catch (error) {
     saveFailure.value = error.message
   } finally {
@@ -165,21 +242,62 @@ async function save() {
           ></textarea>
           <small v-if="errors.improvementReason" role="alert">{{ errors.improvementReason }}</small>
         </label>
-        <label class="ts-panel"
-          >개선 효과
-          <textarea
-            v-model="form.improvementEffect"
-            rows="3"
-            placeholder="변경 후 달라진 점이나 확인한 결과를 적어 보세요."
-            :aria-invalid="!!errors.improvementEffect"
-            @input="errors.improvementEffect = ''"
-          ></textarea>
-          <small v-if="errors.improvementEffect" role="alert">{{ errors.improvementEffect }}</small>
-        </label>
+        <section class="ts-panel ts-fields improvement-effect">
+          <label
+            >개선 효과
+            <textarea
+              v-model="form.improvementEffect"
+              rows="3"
+              placeholder="변경 후 달라진 점이나 확인한 결과를 적어 보세요."
+              :aria-invalid="!!errors.improvementEffect"
+              @input="errors.improvementEffect = ''"
+            ></textarea>
+            <small v-if="errors.improvementEffect" role="alert">{{ errors.improvementEffect }}</small>
+          </label>
+          <button
+            class="primary analysis-button"
+            type="button"
+            :disabled="analysisLoading || saving || loading || !validId(selected)"
+            @click="analyzeEffect"
+          >
+            {{ analysisLoading ? 'AI 분석 중…' : 'AI 개선 효과 분석' }}
+          </button>
+          <p v-if="analysisLoading" role="status" aria-live="polite">
+            연결된 에러와 코드 변경을 분석하고 있습니다. 잠시만 기다려 주세요.
+          </p>
+          <p v-if="analysisError" role="alert">{{ analysisError }}</p>
+          <p v-if="analysisStale" class="analysis-stale" role="status">
+            분석 후 입력값이 변경되어 결과가 최신 상태가 아닙니다. 다시 분석해 주세요.
+          </p>
+          <p v-if="analysisNotice" role="status">{{ analysisNotice }}</p>
+          <section
+            v-if="analysisResult"
+            class="improvement-preview"
+            aria-label="AI 개선 효과 분석 미리보기"
+          >
+            <h3>AI 분석 결과 미리보기</h3>
+            <article v-for="field in analysisFields" :key="field.key">
+              <h4>{{ field.label }}</h4>
+              <p>{{ analysisResult[field.key] }}</p>
+            </article>
+            <article>
+              <h4>개선 효과 추천 문장</h4>
+              <p>{{ analysisResult.suggestedEffect }}</p>
+            </article>
+            <button
+              class="ts-btn"
+              type="button"
+              :disabled="analysisStale || effectAlreadyApplied"
+              @click="applySuggestedEffect"
+            >
+              {{ effectAlreadyApplied ? '이미 반영됨' : '개선 효과에 반영하기' }}
+            </button>
+          </section>
+        </section>
         <p v-if="saveFailure" role="alert">{{ saveFailure }}</p>
         <div class="ts-actions">
           <button class="ts-btn" type="button" @click="router.push(back)">취소</button>
-          <button class="primary" type="submit">
+          <button class="primary" type="submit" :disabled="saving || analysisLoading">
             {{ saving ? '저장 중…' : id ? '수정 저장' : '기록 저장' }}
           </button>
         </div>

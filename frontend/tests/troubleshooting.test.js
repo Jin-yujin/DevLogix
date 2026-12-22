@@ -5,6 +5,7 @@ import api, { configureAuth } from '../src/api/axios.js'
 import {
   createRecord,
   updateRecord,
+  analyzeImprovement,
   listRecords,
   recordsForError,
   getRecord,
@@ -30,7 +31,9 @@ const form = {
 }
 let response
 let sent
+let requestedTimeout
 api.defaults.adapter = async (config) => {
+  requestedTimeout = config.timeout
   sent = { url: config.url, method: config.method, data: config.data && JSON.parse(config.data) }
   assert.equal(config.headers.get('Authorization'), 'Bearer ' + token)
   if (response instanceof Error) throw response
@@ -57,6 +60,24 @@ test('등록과 수정에는 편집 필드만 전송', async () => {
   assert.deepEqual(sent, { method: 'post', url: '/errors/7/troubleshootings', data: form })
   await updateRecord(8, data)
   assert.deepEqual(sent, { method: 'put', url: '/troubleshootings/8', data: form })
+})
+
+test('개선 효과 분석은 입력만 전송하고 별도 타임아웃을 사용', async () => {
+  response = { summary: '변경을 요약했습니다.' }
+  await analyzeImprovement(7, {
+    ...form,
+    errorId: 99,
+    title: '제목은 분석 입력에 포함하지 않음',
+  })
+  assert.equal(sent.url, '/errors/7/troubleshootings/improvement-analysis')
+  assert.equal(sent.method, 'post')
+  assert.deepEqual(sent.data, {
+    originalCode: form.originalCode,
+    improvedCode: form.improvedCode,
+    resolutionNote: form.resolutionNote,
+    improvementReason: form.improvementReason,
+  })
+  assert.equal(requestedTimeout, 80000)
 })
 
 test('목록, 상세, 에러 연결 및 삭제 경로', async () => {
@@ -151,5 +172,5 @@ test('코드 비교는 HTML을 텍스트로 렌더링하고 들여쓰기를 보�
   )
   assert.ok(html.includes('  &lt;b&gt;old&lt;/b&gt;'))
   assert.ok(!html.includes('<b>new</b>'))
-  assert.equal(html.match(/class="changed"/g)?.length, 2)
+  assert.equal(html.match(/diff-cell--changed/g)?.length, 2)
 })

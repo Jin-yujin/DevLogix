@@ -71,6 +71,14 @@ class DashboardTests extends AuthTestConfig {
                 userId, "Error 2", "Java",
                 "UNSOLVED", today.minusDays(2));
 
+        jdbcTemplate.update("""
+                INSERT INTO error_details
+                    (error_record_id, file_path, error_message, sort_order)
+                VALUES (?, ?, ?, ?), (?, ?, ?, ?)
+                """,
+                error1, "src/one.js", "detail one", 0,
+                error1, "src/two.js", "detail two", 1);
+
         createError(
                 userId, "Error 3", "Python",
                 "SOLVED", today.minusDays(40));

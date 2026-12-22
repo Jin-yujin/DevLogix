@@ -20,6 +20,20 @@ CREATE TABLE IF NOT EXISTS error_records (
         CHECK (status IN ('UNSOLVED', 'SOLVED'))
 );
 
+CREATE TABLE IF NOT EXISTS error_details (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    error_record_id BIGINT NOT NULL,
+    file_path VARCHAR(500),
+    error_message TEXT NOT NULL,
+    code_snippet TEXT,
+    sort_order INT NOT NULL DEFAULT 0,
+    CONSTRAINT uq_error_details_order UNIQUE (error_record_id, sort_order),
+    CONSTRAINT fk_error_details_record
+        FOREIGN KEY (error_record_id)
+        REFERENCES error_records(id)
+        ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS troubleshootings (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     error_record_id BIGINT NOT NULL,

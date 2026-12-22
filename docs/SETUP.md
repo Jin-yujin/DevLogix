@@ -14,7 +14,7 @@ Windows 환경을 기준으로 작성되었습니다.
 | Spring Boot | 4.0.10 |
 | MyBatis | 4.0.1 |
 | MySQL | 8.4.x |
-| Node.js | 26.x (초기 개발 환경 기준) |
+| Node.js | `^22.18.0` 또는 `>=24.12.0` (`frontend/package.json` 기준) |
 | Frontend | Vue 3 + Vite |
 | Backend IDE | IntelliJ IDEA |
 | Frontend IDE | VS Code |
@@ -94,9 +94,22 @@ database/schema.sql
 devlogix
 ├── users
 ├── error_records
+├── error_details
 ├── ai_analyses
 └── troubleshootings
 ```
+
+신규 설치에서는 `schema.sql`이 모든 테이블을 생성합니다. 이미 `error_records`를 사용하는 DB는 이 스크립트만으로 기존 행이 다중 상세 테이블로 이전되지 않으므로 아래 별도 마이그레이션 절차를 따릅니다.
+
+### 기존 DB 마이그레이션
+
+이번 변경은 기존 `error_records.error_message`와 `code_snippet`을 삭제하지 않습니다. 먼저 로컬 MySQL을 백업하고 백엔드의 쓰기 요청을 중지한 뒤, DBeaver에서 다음 파일을 순서대로 실행합니다.
+
+1. `database/migrations/V2__error_details.sql` — 테이블을 생성하고 기존 각 에러를 `sort_order = 0` 상세로 이전합니다. `CREATE TABLE IF NOT EXISTS`와 행 존재 확인을 사용하므로 재실행해도 중복 상세를 넣지 않습니다.
+2. `database/migrations/V2__error_details_verify.sql` — 누락, 평면 필드와 첫 상세 불일치, orphan, 중복 및 전체 건수를 확인합니다. 누락·불일치·orphan·중복 조회 결과는 0행이어야 하고, `error_record_count`와 `first_detail_count`는 같아야 합니다.
+3. 검증 결과가 모두 정상인 것을 확인한 뒤 백엔드를 실행합니다. 앱 시작 시 자동으로 마이그레이션되지는 않습니다.
+
+마이그레이션은 스키마와 행을 추가하는 비파괴 변경이며 기존 평면 컬럼을 유지합니다. 오류가 나면 백엔드를 계속 사용하지 말고 백업과 검증 결과를 확인하세요. 이전 애플리케이션으로 되돌려야 한다면 새 버전에서 작성한 상세 데이터를 보존하기 위해 `error_details`를 DROP하지 않습니다. 이전 버전은 첫 상세와 동기화된 평면 필드만 읽을 수 있습니다. 새 버전 적용 후 쓰기 작업이 있었다면 이전 버전을 다시 쓰기 모드로 사용하기 전에 데이터 동기화 계획을 세우세요. 새 상세에만 입력된 데이터가 생긴 뒤 테이블을 삭제하면 해당 데이터가 유실됩니다. 실제 DB에는 이번 작업에서 마이그레이션을 실행하지 않았습니다.
 
 ### 3-3. 프로젝트 전용 DB 계정 생성
 
@@ -172,12 +185,14 @@ Application 실행 구성을 생성합니다.
 | Name | DevLogix Backend |
 | JDK | Java 17 |
 | Main Class | com.devlogix.BackendApplication |
-| Environment Variables | 아래 두 변수를 각각 등록 |
+| Environment Variables | 필수 2개와 필요한 선택 변수를 등록 |
 
 실행 구성에 backend의 main 모듈을 선택합니다.
 
 - `DB_PASSWORD`에는 3단계에서 설정한 로컬 MySQL 계정의 비밀번호를 입력합니다.
 - `JWT_SECRET`에는 32바이트 이상의 난수를 표준 Base64로 인코딩한 값을 입력합니다.
+- `SPRING_PROFILES_ACTIVE=dev`는 로컬 Swagger와 DB 확인 API가 필요할 때 설정합니다.
+- AI 분석 시연을 위해 사용이 승인된 경우에만 `GMS_API_KEY`를 설정합니다. `GMS_MODEL`은 선택이며 기본값은 `gpt-4o-mini`입니다. 키가 없어도 AI 분석 생성 외의 기능은 사용할 수 있습니다.
 
 로컬에서 API 문서와 연결 테스트를 사용할 경우 같은 실행 구성에 `SPRING_PROFILES_ACTIVE=dev`를 추가합니다. IntelliJ의 Active profiles 입력란을 사용한다면 `dev`를 지정합니다. 설정을 바꾼 후에는 백엔드를 재시작합니다.
 
@@ -194,7 +209,7 @@ try {
 }
 ```
 
-IntelliJ의 JWT_SECRET 값에 붙여넣은 뒤 클립보드와 기록을 지웁니다. 같은 서버에서는 재시작해도 동일한 키를 사용합니다. 키를 바꾸면 기존 토큰이 무효화됩니다. 두 값은 백엔드 전용이며 공유 실행 구성, Git, 프론트엔드 VITE_ 변수에 넣지 않습니다.
+IntelliJ의 JWT_SECRET 값에 붙여넣은 뒤 클립보드와 기록을 지웁니다. 같은 서버에서는 재시작해도 동일한 키를 사용합니다. 키를 바꾸면 기존 토큰이 무효화됩니다. DB_PASSWORD, JWT_SECRET, GMS_API_KEY는 백엔드 전용이며 공유 실행 구성, Git, 프론트엔드 VITE_ 변수에 넣지 않습니다.
 
 ### 4-5. 서버 실행
 
@@ -265,7 +280,23 @@ DB Connection Success! Users: 0
 
 이메일은 100자, 닉네임은 50자, 비밀번호는 UTF-8 기준 72바이트까지 입력합니다. 비밀번호 확인은 화면에서만 검사합니다. 중복 이메일은 409, 잘못된 로그인 정보와 만료된 토큰은 401입니다. 공통 응답의 success와 message를 확인합니다.
 
-현재 브라우저는 Access Token만 localStorage에 보관합니다. 로그아웃하면 저장된 토큰과 메모리의 사용자 정보를 지웁니다. 자동 갱신은 없으며 토큰이 만료되면 다시 로그인합니다. 요청 헤더, 비밀번호와 토큰이 포함된 화면이나 로그를 공유하지 않습니다.
+현재 브라우저는 Access Token만 localStorage에 보관합니다. 로그아웃하면 저장된 토큰과 메모리의 사용자 정보를 지웁니다. 서버 측 토큰 폐기 API나 자동 갱신은 없으며 토큰이 만료되면 다시 로그인합니다. 요청 헤더, 비밀번호와 토큰이 포함된 화면이나 로그를 공유하지 않습니다.
+
+### 6-2. 테스트 및 정적 검사
+
+백엔드 통합 테스트는 H2를 사용하고 GMS 요청은 Mock 처리하므로 실제 MySQL 기록이나 GMS 사용량을 변경하지 않습니다.
+
+```powershell
+# backend 디렉터리
+.\gradlew.bat clean build
+
+# frontend 디렉터리
+npm run build
+npm run lint:check
+node --test tests\*.test.js
+```
+
+`npm run lint`도 검사 전용입니다. 자동 수정은 명시적으로 `npm run lint:fix`를 실행할 때만 수행됩니다.
 
 ---
 

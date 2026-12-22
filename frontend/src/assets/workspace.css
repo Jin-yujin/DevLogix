@@ -3,6 +3,19 @@
   grid-template-columns: 260px minmax(0, 1fr);
   min-height: 100dvh;
 }
+.workspace:not(.open) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace:not(.open) aside {
+  display: none;
+}
+.sidebar-toggle,
+.sidebar-dismiss {
+  display: flex;
+}
+.scrim {
+  display: none;
+}
 .workspace aside {
   display: flex;
   flex-direction: column;
@@ -108,11 +121,21 @@
     width: min(310px, 90vw);
     z-index: 2;
   }
-  .workspace.open aside,
-  .mobile {
+  .workspace.open aside {
     display: flex;
   }
+  .workspace main header .sidebar-toggle {
+    display: flex;
+  }
+  .workspace.open main header .sidebar-toggle {
+    position: relative;
+    z-index: 3;
+  }
+  .workspace.open aside header {
+    padding-left: 64px;
+  }
   .scrim {
+    display: block;
     position: fixed;
     inset: 0;
     z-index: 1;

@@ -17,6 +17,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -200,11 +201,36 @@ class AiAnalysisTests extends AuthTestConfig {
 
     @Test
     void rejectsSensitiveInputBeforeSending() throws Exception {
-        jdbcTemplate.update("UPDATE error_records SET code_snippet = ? WHERE id = ?",
-                "{\"api_key\":\"\"}", errorId);
+        jdbcTemplate.update("""
+                INSERT INTO error_details
+                    (error_record_id, file_path, error_message, code_snippet, sort_order)
+                VALUES (?, ?, ?, ?, ?)
+                """, errorId, "src/auth.js", "auth error", "{\"api_key\":\"\"}", 0);
         mockMvc.perform(post("/api/errors/{id}/analyze", errorId).header("Authorization", token))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         verify(gmsClient, never()).chat(anyString());
+    }
+
+    @Test
+    void includesAllDetailsInStableOrder() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO error_details
+                    (error_record_id, file_path, error_message, code_snippet, sort_order)
+                VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)
+                """,
+                errorId, "src/first.js", "first file failure", "firstCall()", 0,
+                errorId, "src/second.js", "second file failure", "readResult()", 1);
+
+        mockMvc.perform(post("/api/errors/{id}/analyze", errorId).header("Authorization", token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.rootCause").value("객체가 null입니다."));
+
+        var prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(gmsClient).chat(prompt.capture());
+        String value = prompt.getValue();
+        assertTrue(value.indexOf("src/first.js") < value.indexOf("src/second.js"));
+        assertTrue(value.contains("firstCall()"));
+        assertTrue(value.contains("readResult()"));
     }
 
     @Test

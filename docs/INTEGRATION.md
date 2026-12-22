@@ -28,24 +28,36 @@
 | PATCH | `/api/errors/{id}/status` | 200 | 해결 상태만 변경 |
 | POST | `/api/errors/{id}/analyze` | 201 | 본문 없이 분석 또는 재분석 후 한 건 저장 |
 | GET | `/api/errors/{id}/analyses` | 200 | 본인 에러의 분석 이력, 최신순 |
+| POST | `/api/errors/{errorId}/troubleshootings/improvement-analysis` | 200 | 저장 전 코드 개선 효과 분석, 분석 결과는 미저장 |
+| GET | `/api/dashboard?days=30` | 200 | 본인 에러·트러블슈팅·즐겨찾기 통계 |
 
 경로의 id는 양의 에러 기록 ID입니다. 이전 팀원 브랜치의 최상위 객체·배열 응답은 공통 형식으로 감쌌습니다. 삭제는 본문이 없는 204에서 공통 본문이 있는 200으로 바뀌었습니다. Axios의 `response.data`가 공통 응답이며 실제 값은 `response.data.data`입니다.
 
 ### 등록과 수정
 
-POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 사용할 수 없습니다. title은 200자, language는 50자, 선택 항목 framework는 100자까지입니다. 필수 errorMessage와 선택 codeSnippet은 각각 UTF-8 기준 최대 65,535바이트입니다. PUT에서 생략한 선택 필드는 null이 됩니다.
+POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 사용할 수 없습니다. title은 200자, language는 50자, 선택 항목 framework는 100자까지입니다. 상세는 1~10개이며 각 `errorMessage`가 필수입니다. 선택 `filePath`는 최대 500자, `codeSnippet`은 UTF-8 기준 최대 65,535바이트입니다. 상세 전체 입력은 262,144바이트 이내입니다. PUT에서 생략한 선택 필드는 null이 됩니다.
 
 ```json
 {
   "title": "검색 결과 렌더링 오류",
   "language": "JavaScript",
   "framework": "Vue",
-  "errorMessage": "Cannot read properties of undefined",
-  "codeSnippet": "rows[0].name"
+  "details": [
+    {
+      "filePath": "src/components/Search.vue",
+      "errorMessage": "Cannot read properties of undefined",
+      "codeSnippet": "rows[0].name"
+    },
+    {
+      "filePath": "src/api/search.js",
+      "errorMessage": "검색 결과가 비어 있습니다.",
+      "codeSnippet": "return response.data"
+    }
+  ]
 }
 ```
 
-등록 응답 예시입니다. 상세·수정·상태 변경도 같은 형태의 data 객체를 반환합니다.
+기존 API 클라이언트와의 호환을 위해 평면 `errorMessage` 및 `codeSnippet`도 계속 받을 수 있습니다. `details`가 있으면 상세 배열이 원본이고, DB의 평면 필드와 응답의 평면 alias는 첫 상세와 일치합니다. 상세 등록·수정은 부모 에러와 같은 트랜잭션에서 처리되고 입력 순서가 `sortOrder`로 유지됩니다. 등록 응답 예시입니다. 상세·수정·상태 변경도 같은 형태의 data 객체를 반환합니다.
 
 ```json
 {
@@ -59,6 +71,16 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
     "framework": "Vue",
     "errorMessage": "Cannot read properties of undefined",
     "codeSnippet": "rows[0].name",
+    "details": [
+      {
+        "id": 31,
+        "errorRecordId": 17,
+        "filePath": "src/components/Search.vue",
+        "errorMessage": "Cannot read properties of undefined",
+        "codeSnippet": "rows[0].name",
+        "sortOrder": 0
+      }
+    ],
     "status": "UNSOLVED",
     "createdAt": "2026-12-21T12:00:00",
     "updatedAt": "2026-12-21T12:00:00"
@@ -68,14 +90,14 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
 
 ### 목록·상태·삭제
 
-- `GET /api/errors?keyword=undefined&language=JavaScript&status=UNSOLVED`에서 세 조건은 모두 선택이며 동시에 적용합니다. keyword는 제목 또는 메시지의 SQL LIKE 부분 검색입니다. %와 _는 와일드카드입니다. language와 status는 일치 조건입니다. 필터를 해제할 때는 해당 파라미터를 생략합니다.
+- `GET /api/errors?keyword=undefined&language=JavaScript&status=UNSOLVED`에서 세 조건은 모두 선택이며 동시에 적용합니다. keyword는 제목, 모든 상세의 에러 메시지 및 파일 경로를 SQL LIKE로 부분 검색합니다. `EXISTS`를 사용해 여러 상세가 일치해도 부모 에러는 한 번만 반환됩니다. %와 _는 와일드카드입니다. language와 status는 일치 조건입니다. 필터를 해제할 때는 해당 파라미터를 생략합니다.
 - 목록의 data는 에러 객체 배열입니다. 페이지네이션은 없으며 결과가 없으면 `{"success":true,"message":"에러 목록 조회 성공","data":[]}`입니다.
 - `PATCH /api/errors/17/status` 본문은 `{"status":"SOLVED"}` 또는 `{"status":"UNSOLVED"}`입니다. 분석이나 트러블슈팅 작성은 상태를 바꾸지 않습니다.
 - **삭제 전에 연결된 AI 이력과 트러블슈팅, 즐겨찾기도 모두 사라진다는 확인창을 표시하세요.** 기존 외래키의 ON DELETE CASCADE가 적용됩니다. 성공 응답은 `{"success":true,"message":"에러 삭제 성공","data":null}`입니다.
 
 ### AI 분석
 
-`POST /api/errors/17/analyze`에는 요청 본문이 없습니다. 저장된 제목, 언어, 프레임워크, 에러 메시지, 코드를 GMS로 전송합니다. 사전에 개인정보와 비밀값을 직접 제거하세요. 서버의 일부 패턴 검사는 모든 민감정보를 탐지하지 못합니다. 분석은 명시적인 버튼 클릭으로만 실행하고 자동 재시도하지 않습니다. 매번 비용이 발생할 수 있습니다.
+`POST /api/errors/17/analyze`에는 요청 본문이 없습니다. 저장된 제목, 언어, 프레임워크와 파일별 상세(파일 경로, 메시지, 코드)를 저장 순서대로 GMS로 전송합니다. 사전에 개인정보와 비밀값을 직접 제거하세요. 서버의 일부 패턴 검사는 모든 민감정보를 탐지하지 못합니다. 분석은 명시적인 버튼 클릭으로만 실행하고 자동 재시도하지 않습니다. 매번 비용이 발생할 수 있습니다.
 
 ```json
 {
@@ -96,6 +118,36 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
 
 분석 id와 원본 errorRecordId를 구분합니다. `GET /api/errors/17/analyses`의 data는 위 분석 객체의 배열입니다. 이력이 없으면 빈 배열입니다. suggestedCode는 null일 수 있고 실제 개선 코드인 improvedCode와 분리합니다. 사용자 코드와 모델 응답은 Vue 텍스트 보간으로 출력하고 v-html에 전달하지 않습니다.
 
+### AI 트러블슈팅 개선 효과 분석
+
+`POST /api/errors/17/troubleshootings/improvement-analysis`는 로그인 사용자의 에러 소유권을 확인한 뒤 연결된 다중 상세와 아래 입력을 함께 분석합니다. 트러블슈팅을 저장하기 전에도 호출할 수 있습니다.
+
+```json
+{
+  "originalCode": "return rows[0].name",
+  "improvedCode": "return rows[0]?.name ?? ''",
+  "resolutionNote": "빈 검색 결과에서 오류를 재현했습니다.",
+  "improvementReason": "검색 결과가 없어도 화면이 정상 표시되어야 합니다."
+}
+```
+
+응답은 기존 `{success,message,data}` 규약이며 data에는 `summary`, `stability`, `performance`, `maintainability`, `considerations`, `suggestedEffect` 문자열이 포함됩니다. 분석 결과는 별도 DB에 저장하지 않습니다. 성능 수치나 실행 결과를 측정한 것처럼 만들지 않으며 근거가 없는 효과는 불확실하다고 답하도록 지시합니다. 프론트엔드는 결과를 텍스트로 미리보기하고, 사용자가 눌렀을 때만 추천 문장을 기존 개선 효과에 추가합니다. 기존 개선 효과는 덮어쓰지 않고 WHY도 변경하지 않습니다.
+
+```json
+{
+  "success": true,
+  "message": "개선 효과 분석 성공",
+  "data": {
+    "summary": "실제 변경 내용을 요약합니다.",
+    "stability": "근거가 확인되는 효과 또는 불확실성",
+    "performance": "측정 자료가 없어 성능 효과를 판단할 수 없습니다.",
+    "maintainability": "코드에서 확인되는 유지보수성 변화",
+    "considerations": "잠재 부작용이나 회귀 가능성",
+    "suggestedEffect": "개선 효과 입력란에 추가할 추천 문장"
+  }
+}
+```
+
 서버는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions`에 model과 messages를 보내고 choices[0].message.content의 JSON을 읽습니다. rootCause, explanation, solution은 필수 문자열이며 suggestedCode는 선택입니다. 항목별 최대 10,000자로 제한합니다. 연결 제한 10초, 읽기 제한 60초입니다. 브라우저에서 시간이 초과되더라도 서버가 저장했을 수 있으므로 이력을 먼저 확인합니다.
 
 ### 오류 처리
@@ -111,7 +163,30 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
 | 404 | 에러가 없거나 다른 사용자 기록입니다. 목록으로 돌아가도록 안내합니다. |
 | 502 | GMS 키·모델 설정, 통신, 응답 형식 오류 등으로 분석 실패. 기존 Axios는 5xx 메시지를 일반화하므로 error.status로 구분합니다. |
 
-## 3. Vue 연결
+## 3. 대시보드 집계
+
+`days`는 1~90이며 기본값은 30입니다. 기간별 집계는 조회 기간의 모든 날짜를 포함하고 데이터가 없는 날은 0으로 반환합니다. 해결률은 전체 에러 중 해결된 에러의 비율을 소수점 첫째 자리까지 계산하며, 에러가 없으면 0입니다.
+
+```json
+{
+  "success": true,
+  "message": "대시보드 조회 성공",
+  "data": {
+    "totalErrors": 3,
+    "totalTroubleshootings": 2,
+    "solvedErrors": 2,
+    "unsolvedErrors": 1,
+    "resolutionRate": 66.7,
+    "favoriteCount": 1,
+    "languageStats": [{"language": "Java", "count": 2}],
+    "dailyStats": [{"date": "2026-12-22", "count": 1}]
+  }
+}
+```
+
+`favoriteCount`는 해당 사용자의 에러에 연결된 즐겨찾기 트러블슈팅 수입니다. 언어별 통계는 전체 에러 기록 기준이고 기간별 통계만 요청 기간으로 제한됩니다.
+
+## 4. Vue 화면 및 API 연결
 
 기존 `frontend/src/api/axios.js`는 baseURL이 `/api`이고 JWT를 자동으로 추가합니다. 별도 인스턴스나 토큰 저장소를 만들지 않습니다. 기본 제한 시간은 10초이므로 AI 요청에만 더 긴 시간을 적용합니다.
 
@@ -129,7 +204,11 @@ export async function analyzeError(id) {
 }
 ```
 
-분석 요청 중에는 버튼을 비활성화하고 finally에서 해제합니다. 에러 상세의 첫 로딩에서는 이력 GET만 호출합니다. 컴포넌트별 로딩·빈 목록·실패 상태를 구분하고 토큰과 전체 요청 객체를 콘솔에 출력하지 않습니다.
+현재 `frontend/src/router/index.js`는 보호된 ServiceLayout 아래에서 대시보드, 에러 목록·작성·상세·수정, 트러블슈팅 목록·작성·상세·수정, 즐겨찾기 화면을 연결합니다. 이 화면들은 실제 구현되어 있으며 Placeholder 화면이 아닙니다. 미구현 메뉴나 잘못된 URL은 안내 화면으로 연결됩니다.
+
+각 API 모듈은 공통 응답의 `response.data.data`를 반환합니다. 에러 상세에서 `recordsForError(errorId)`를 조회하고 작성 화면으로 이동하면 query의 `errorId`가 해당 에러에 고정됩니다. 트러블슈팅 목록의 검색은 현재 내려받은 사용자 기록에서 제목, 에러 제목, 언어, 프레임워크, WHY를 대상으로 수행합니다.
+
+분석 요청 중 버튼을 비활성화하고 finally에서 해제합니다. 에러 상세의 첫 로딩에서는 이력 GET만 호출하며, 분석 생성은 사용자 확인 후 명시적으로 요청합니다. 컴포넌트별 로딩·빈 목록·실패 상태를 구분하고 토큰과 전체 요청 객체를 콘솔에 출력하지 않습니다. API 화면·Axios 인스턴스·Pinia 인증 상태를 새로 중복 구현하지 않습니다.
 
 ```js
 import { useRouter } from 'vue-router'
@@ -145,14 +224,16 @@ const writeSolution = (errorId) =>
   router.push({ path: '/troubleshootings/new', query: { errorId } })
 ```
 
-에러 상세에서 위 함수에 에러의 `id`를 전달합니다. 기존 트러블슈팅 작성 화면은 `GET /api/errors`의 data 배열을 읽습니다. `GET /api/errors/{errorId}/troubleshootings`로 해결 기록을 불러오고 각 항목은 `/troubleshootings/{id}`로 연결합니다.
+에러 상세에서 트러블슈팅 작성 링크를 누르면 `errorId`가 query로 전달되고, 작성 화면은 해당 에러에 연결해 저장합니다. 연결하지 않은 새 트러블슈팅 작성에서는 에러 목록을 선택하고, 수정 화면에서는 기존 연결 에러를 유지합니다. 트러블슈팅 목록·즐겨찾기 화면은 사용자 기록을 조회하고, 상세 화면에서 해결 내용과 Before/After 코드를 표시합니다.
 
-`frontend/src/router/index.js`에서 pages로 생성하는 errors 항목의 PlaceholderView를 실제 목록 컴포넌트로 교체합니다. 상세·작성 경로는 ServiceLayout의 children에 추가해 requiresAuth와 기존 인증 초기화를 유지합니다. 중복된 /errors 라우트를 만들지 않습니다. 공통 CSS 변수, AppIcon, 사이드바를 재사용합니다. 현재 에러·AI 화면과 Dashboard 기능은 후속 개발 대상입니다.
+에러 목록·상세·AI 분석·분석 이력과 대시보드는 구현되어 있습니다. 에러 상세 진입 시 저장된 분석 이력을 조회하며, GMS 분석 생성은 사용자가 명시적으로 요청할 때 실행됩니다. 대시보드의 실제 집계 필드와 범위는 위 API 설명을 기준으로 합니다. 서버 측 AI 사용자별 호출 제한 및 사용량 관리는 아직 구현되지 않았으며 향후 개선 사항입니다.
 
-## 4. 확인 순서
+## 5. 확인 순서
 
 1. [SETUP](SETUP.md)의 dev 설정으로 백엔드를 실행하고 [Swagger UI](http://localhost:8080/swagger-ui/index.html)에서 Auth 로그인 후 Authorize에 data.accessToken만 입력합니다.
 2. 로컬 개발 DB에 테스트 전용 에러를 등록합니다. Error Records에서 검색, 상세, 수정, 상태 변경을 확인하고 다른 테스트 계정에서 같은 ID에 404가 반환되는지 확인합니다.
 3. AI Analysis에서 이력 GET을 확인합니다. 실제 분석 POST는 사용량 차감과 데이터 전송에 동의한 경우에만 실행합니다. 키가 없는 경우 POST는 502이며 다른 기능은 계속 동작합니다.
 4. 원래 계정으로 트러블슈팅을 등록하고 연결을 확인합니다. 삭제 확인은 본인이 만든 폐기 가능한 테스트 데이터에만 수행합니다.
-5. 외부 호출 없이 검증하려면 backend에서 `.\gradlew.bat clean build`를 실행합니다. 통합 테스트는 H2를 사용하고 GMS는 모의 클라이언트와 모의 HTTP 서버로 검증합니다.
+5. 외부 호출 없이 검증하려면 backend에서 `.\gradlew.bat clean build`를 실행합니다. 통합 테스트는 H2를 사용하고 GMS는 모의 클라이언트와 모의 HTTP 서버로 검증합니다. 프론트엔드는 `npm run build`, `npm run lint:check`, `node --test tests\*.test.js`로 확인합니다.
+
+실제 AI 분석 및 개선 효과 분석 POST는 GMS에 에러·코드 정보를 전송하고 사용량이 발생할 수 있습니다. 서버 측 사용자별 호출 제한과 사용량 관리는 아직 구현되지 않았으며 향후 개선 사항입니다.

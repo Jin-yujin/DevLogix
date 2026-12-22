@@ -77,6 +77,7 @@ public class OpenApiConfig {
                 case "errorUpdateStatus" -> data = errorExample("SOLVED");
                 case "errorFindAll" -> data = List.of(errorExample("UNSOLVED"));
                 case "aiAnalyze" -> data = analysisExample();
+                case "improvementAnalysis" -> data = improvementAnalysisExample();
 case "dashboardGet" -> data = Map.of(
         "totalErrors", 3,
         "totalTroubleshootings", 2,
@@ -110,10 +111,37 @@ case "dashboardGet" -> data = Map.of(
     }
 
     private Map<String, Object> errorExample(String status) {
-        return Map.of("id", 17, "userId", 1, "title", "검색 결과 렌더링 오류", "language", "JavaScript",
-                "framework", "Vue", "errorMessage", "Cannot read properties of undefined",
-                "codeSnippet", "rows[0].name", "status", status,
-                "createdAt", "2026-12-21T12:00:00", "updatedAt", "2026-12-21T12:00:00");
+        Map<String, Object> example = new LinkedHashMap<>();
+        example.put("id", 17);
+        example.put("userId", 1);
+        example.put("title", "검색 결과 렌더링 오류");
+        example.put("language", "JavaScript");
+        example.put("framework", "Vue");
+        example.put("errorMessage", "Cannot read properties of undefined");
+        example.put("codeSnippet", "rows[0].name");
+        example.put("details", List.of(Map.of(
+                "id", 31,
+                "errorRecordId", 17,
+                "filePath", "src/components/Search.vue",
+                "errorMessage", "Cannot read properties of undefined",
+                "codeSnippet", "rows[0].name",
+                "sortOrder", 0
+        )));
+        example.put("status", status);
+        example.put("createdAt", "2026-12-21T12:00:00");
+        example.put("updatedAt", "2026-12-21T12:00:00");
+        return example;
+    }
+
+    private Map<String, Object> improvementAnalysisExample() {
+        return Map.of(
+                "summary", "Before와 After의 실제 변경 내용을 요약했습니다.",
+                "stability", "입력 검증을 통해 잘못된 상태를 조기에 차단합니다.",
+                "performance", "측정 자료가 없어 성능 효과를 판단할 수 없습니다.",
+                "maintainability", "검증 로직이 명확해져 변경 지점을 찾기 쉽습니다.",
+                "considerations", "기존 입력 사례를 회귀 테스트해야 합니다.",
+                "suggestedEffect", "입력 검증을 추가해 잘못된 상태를 저장 전에 차단하도록 개선했습니다."
+        );
     }
 
     private Map<String, Object> analysisExample() {

@@ -11,39 +11,53 @@ const router = useRouter()
 const auth = useAuthStore()
 const dismiss = ref(null)
 const trigger = ref(null)
-const open = ref(false)
+const open = ref(
+  typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches,
+)
+let mobile
 
-async function openMenu() {
-  open.value = true
-  await nextTick()
-  dismiss.value?.focus()
-}
 async function closeMenu() {
   if (!open.value) return
   open.value = false
   await nextTick()
   trigger.value?.focus()
 }
+async function toggleMenu() {
+  if (open.value) {
+    await closeMenu()
+    return
+  }
+
+  open.value = true
+  await nextTick()
+  dismiss.value?.focus()
+}
+function closeMobileMenu() {
+  if (mobile?.matches) closeMenu()
+}
+function syncViewport(event) {
+  open.value = !event.matches
+}
 function logout() {
   auth.logout()
   router.replace('/login')
 }
-watch(() => route.path, closeMenu)
-let mobile
+watch(() => route.path, closeMobileMenu)
 onMounted(() => {
   mobile = window.matchMedia('(max-width: 760px)')
-  mobile.addEventListener('change', closeMenu)
+  syncViewport(mobile)
+  mobile.addEventListener('change', syncViewport)
 })
-onUnmounted(() => mobile?.removeEventListener('change', closeMenu))
+onUnmounted(() => mobile?.removeEventListener('change', syncViewport))
 </script>
 
 <template>
   <div class="workspace" :class="{ open }" @keydown.esc="closeMenu">
-    <div v-if="open" class="scrim" aria-hidden="true" @click="closeMenu"></div>
+    <div v-if="open && mobile?.matches" class="scrim" aria-hidden="true" @click="closeMenu"></div>
     <aside id="sidebar" aria-label="서비스 메뉴">
       <header>
         <AppBrand />
-        <button ref="dismiss" class="icon-button mobile" aria-label="메뉴 닫기" @click="closeMenu">
+        <button ref="dismiss" class="icon-button sidebar-dismiss" aria-label="메뉴 닫기" @click="closeMenu">
           <AppIcon name="close" />
         </button>
       </header>
@@ -55,7 +69,7 @@ onUnmounted(() => mobile?.removeEventListener('change', closeMenu))
           }"
           :key="page.path"
           :to="'/' + page.path"
-          @click="closeMenu"
+          @click="closeMobileMenu"
         >
           <AppIcon :name="page.icon" />{{ page.label }}
         </RouterLink>
@@ -68,15 +82,15 @@ onUnmounted(() => mobile?.removeEventListener('change', closeMenu))
         </button>
       </footer>
     </aside>
-    <main :inert="open">
+    <main>
       <header>
         <button
-          class="icon-button mobile"
+          class="icon-button sidebar-toggle"
           ref="trigger"
-          aria-label="메뉴 열기"
+          :aria-label="open ? '메뉴 닫기' : '메뉴 열기'"
           aria-controls="sidebar"
           :aria-expanded="open"
-          @click="openMenu"
+          @click="toggleMenu"
         >
           <AppIcon name="menu" />
         </button>

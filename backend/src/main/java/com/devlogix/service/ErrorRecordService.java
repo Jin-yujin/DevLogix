@@ -2,38 +2,42 @@
 package com.devlogix.service;
 
 import com.devlogix.dto.ErrorRecord;
+import com.devlogix.dto.ErrorDetail;
+import com.devlogix.dto.ErrorDetailRequest;
 import com.devlogix.dto.ErrorRequest;
+import com.devlogix.mapper.ErrorDetailMapper;
 import com.devlogix.mapper.ErrorRecordMapper;
 import com.devlogix.common.exception.BusinessException;
 import com.devlogix.common.exception.ErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class ErrorRecordService {
 
     private final ErrorRecordMapper errorRecordMapper;
+    private final ErrorDetailMapper errorDetailMapper;
 
-    public ErrorRecordService(ErrorRecordMapper errorRecordMapper) {
+    public ErrorRecordService(
+            ErrorRecordMapper errorRecordMapper,
+            ErrorDetailMapper errorDetailMapper
+    ) {
         this.errorRecordMapper = errorRecordMapper;
+        this.errorDetailMapper = errorDetailMapper;
     }
 
     // 에러 등록
     @Transactional
     public ErrorRecord create(Long userId, ErrorRequest request) {
-
-        ErrorRecord errorRecord = new ErrorRecord();
-
-        errorRecord.userId = userId;
-        errorRecord.title = request.title();
-        errorRecord.language = request.language();
-        errorRecord.framework = request.framework();
-        errorRecord.errorMessage = request.errorMessage();
-        errorRecord.codeSnippet = request.codeSnippet();
-
+        List<ErrorDetail> details = details(request);
+        ErrorRecord errorRecord = record(userId, request, details);
         errorRecordMapper.insert(errorRecord);
+        errorDetailMapper.insertAll(errorRecord.id, details);
 
         return findById(errorRecord.id, userId);
     }
@@ -50,8 +54,10 @@ public class ErrorRecordService {
             validateStatus(status);
         }
 
-        return errorRecordMapper.findAll(
+        List<ErrorRecord> records = errorRecordMapper.findAll(
                 userId, keyword, language, status == null || status.isBlank() ? null : status);
+        attachDetails(records);
+        return records;
     }
 
     // 에러 상세 조회
@@ -67,6 +73,8 @@ public class ErrorRecordService {
             throw new BusinessException(ErrorCode.ERROR_RECORD_NOT_FOUND);
         }
 
+        errorRecord.details = errorDetailMapper.findByErrorRecordId(id);
+        syncLegacyFields(errorRecord);
         return errorRecord;
     }
 
@@ -78,15 +86,13 @@ public class ErrorRecordService {
             ErrorRequest request
     ) {
 
-        ErrorRecord errorRecord = findById(id, userId);
-
-        errorRecord.title = request.title();
-        errorRecord.language = request.language();
-        errorRecord.framework = request.framework();
-        errorRecord.errorMessage = request.errorMessage();
-        errorRecord.codeSnippet = request.codeSnippet();
-
+        findById(id, userId);
+        List<ErrorDetail> details = details(request);
+        ErrorRecord errorRecord = record(userId, request, details);
+        errorRecord.id = id;
         errorRecordMapper.update(errorRecord);
+        errorDetailMapper.deleteByErrorRecordId(id);
+        errorDetailMapper.insertAll(id, details);
 
         return findById(id, userId);
     }
@@ -127,5 +133,55 @@ public class ErrorRecordService {
 
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
+    }
+
+    private ErrorRecord record(Long userId, ErrorRequest request, List<ErrorDetail> details) {
+        ErrorRecord errorRecord = new ErrorRecord();
+        errorRecord.userId = userId;
+        errorRecord.title = request.title();
+        errorRecord.language = request.language();
+        errorRecord.framework = request.framework();
+        errorRecord.details = details;
+        syncLegacyFields(errorRecord);
+        return errorRecord;
+    }
+
+    private List<ErrorDetail> details(ErrorRequest request) {
+        List<ErrorDetailRequest> requested = request.normalizedDetails();
+        List<ErrorDetail> result = new ArrayList<>(requested.size());
+        for (int index = 0; index < requested.size(); index++) {
+            ErrorDetailRequest source = requested.get(index);
+            ErrorDetail detail = new ErrorDetail();
+            detail.filePath = blankToNull(source.filePath());
+            detail.errorMessage = source.errorMessage();
+            detail.codeSnippet = blankToNull(source.codeSnippet());
+            detail.sortOrder = index;
+            result.add(detail);
+        }
+        return result;
+    }
+
+    private void attachDetails(List<ErrorRecord> records) {
+        if (records.isEmpty()) return;
+
+        List<Long> ids = records.stream().map(record -> record.id).toList();
+        Map<Long, List<ErrorDetail>> detailsByRecord =
+                errorDetailMapper.findByErrorRecordIds(ids).stream()
+                        .collect(Collectors.groupingBy(detail -> detail.errorRecordId));
+        records.forEach(record -> {
+            record.details = detailsByRecord.getOrDefault(record.id, List.of());
+            syncLegacyFields(record);
+        });
+    }
+
+    private void syncLegacyFields(ErrorRecord record) {
+        if (record.details == null || record.details.isEmpty()) return;
+        ErrorDetail first = record.details.get(0);
+        record.errorMessage = first.errorMessage;
+        record.codeSnippet = first.codeSnippet;
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 }

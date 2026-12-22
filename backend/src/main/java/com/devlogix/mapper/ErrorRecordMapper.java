@@ -22,26 +22,35 @@ public interface ErrorRecordMapper {
     // 2. 에러 목록 조회, 검색 및 필터링
     @Select("""
         <script>
-        SELECT *
-        FROM error_records
-        WHERE user_id = #{userId}
+        SELECT e.*
+        FROM error_records e
+        WHERE e.user_id = #{userId}
 
         <if test="keyword != null and keyword != ''">
             AND (
-                title LIKE CONCAT('%', #{keyword}, '%')
-                OR error_message LIKE CONCAT('%', #{keyword}, '%')
+                e.title LIKE CONCAT('%', #{keyword}, '%')
+                OR e.error_message LIKE CONCAT('%', #{keyword}, '%')
+                OR EXISTS (
+                    SELECT 1
+                    FROM error_details d
+                    WHERE d.error_record_id = e.id
+                      AND (
+                        d.error_message LIKE CONCAT('%', #{keyword}, '%')
+                        OR d.file_path LIKE CONCAT('%', #{keyword}, '%')
+                      )
+                )
             )
         </if>
 
         <if test="language != null and language != ''">
-            AND language = #{language}
+            AND e.language = #{language}
         </if>
 
         <if test="status != null and status != ''">
-            AND status = #{status}
+            AND e.status = #{status}
         </if>
 
-        ORDER BY created_at DESC, id DESC
+        ORDER BY e.created_at DESC, e.id DESC
         </script>
         """)
     List<ErrorRecord> findAll(

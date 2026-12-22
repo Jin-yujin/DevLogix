@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
         v-model="keyword"
         type="search"
         aria-label="에러 검색"
-        placeholder="에러 제목 또는 메시지 검색"
+        placeholder="제목, 에러 메시지 또는 파일 경로 검색"
       />
 
       <input

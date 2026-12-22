@@ -250,6 +250,40 @@
 .ts-code p {
   margin-top: 16px;
 }
+.improvement-effect > label {
+  margin-bottom: 4px;
+}
+.analysis-button {
+  justify-self: start;
+}
+.improvement-effect > p,
+.improvement-preview p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.analysis-stale {
+  color: #fbbf24;
+}
+.improvement-preview {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.improvement-preview article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.improvement-preview h3,
+.improvement-preview h4 {
+  margin: 0;
+  color: #c4b5fd;
+}
 @media (max-width: 1020px) {
   .ts-pair {
     grid-template-columns: minmax(0, 1fr);

@@ -3,6 +3,14 @@
 import { computed, reactive, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createError, getError, updateError } from '../api/errors.js'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges.js'
+import {
+  MAX_ERROR_DETAILS,
+  getErrorDetails,
+  newErrorDetail,
+  utf8Bytes,
+  validateErrorForm,
+} from '../components/errors/errorDetails.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,18 +22,25 @@ const form = reactive({
   title: '',
   language: '',
   framework: '',
-  errorMessage: '',
-  codeSnippet: '',
+  details: [newErrorDetail()],
 })
 
 const loading = ref(false)
 const saving = ref(false)
 const failure = ref('')
 const loadFailure = ref('')
+const { markClean, markSaved } = useUnsavedChanges(
+  () => form,
+  saving,
+  '작성 중인 내용이 있습니다. 페이지를 이동하면 입력한 내용이 사라집니다. 이동할까요?',
+)
 
 // 수정 화면에서는 기존 에러 데이터 조회
 async function load() {
-  if (!isEdit.value) return
+  if (!isEdit.value) {
+    markClean()
+    return
+  }
 
   loading.value = true
   loadFailure.value = ''
@@ -36,8 +51,8 @@ async function load() {
     form.title = record.title
     form.language = record.language
     form.framework = record.framework || ''
-    form.errorMessage = record.errorMessage
-    form.codeSnippet = record.codeSnippet || ''
+    form.details = getErrorDetails(record)
+    markClean()
   } catch (error) {
     loadFailure.value = error.message
   } finally {
@@ -45,46 +60,18 @@ async function load() {
   }
 }
 
-// UTF-8 바이트 길이 계산
-function byteLength(value) {
-  return new TextEncoder().encode(value).length
+function validate() {
+  return validateErrorForm(form)
 }
 
-// 입력값 검증
-function validate() {
-  if (!form.title.trim()) {
-    return '에러 제목을 입력해 주세요.'
-  }
+function addDetail() {
+  if (saving.value || form.details.length >= MAX_ERROR_DETAILS) return
+  form.details.push(newErrorDetail())
+}
 
-  if (!form.language.trim()) {
-    return '프로그래밍 언어를 입력해 주세요.'
-  }
-
-  if (!form.errorMessage.trim()) {
-    return '에러 메시지를 입력해 주세요.'
-  }
-
-  if (form.title.length > 200) {
-    return '제목은 200자 이내로 입력해 주세요.'
-  }
-
-  if (form.language.length > 50) {
-    return '언어는 50자 이내로 입력해 주세요.'
-  }
-
-  if (form.framework.length > 100) {
-    return '프레임워크는 100자 이내로 입력해 주세요.'
-  }
-
-  if (byteLength(form.errorMessage) > 65535) {
-    return '에러 메시지는 65,535바이트 이내로 입력해 주세요.'
-  }
-
-  if (byteLength(form.codeSnippet) > 65535) {
-    return '코드는 65,535바이트 이내로 입력해 주세요.'
-  }
-
-  return ''
+function removeDetail(index) {
+  if (saving.value || form.details.length <= 1) return
+  form.details.splice(index, 1)
 }
 
 // 에러 등록 또는 수정
@@ -109,6 +96,7 @@ async function save() {
       ? await updateError(id, payload)
       : await createError(payload)
 
+    markSaved()
     await router.push('/errors/' + record.id)
   } catch (error) {
     failure.value = error.message
@@ -163,6 +151,7 @@ onMounted(load)
             required
             maxlength="200"
             placeholder="예: NullPointerException"
+            :disabled="saving"
           />
 
           <small>{{ form.title.length }} / 200</small>
@@ -179,6 +168,7 @@ onMounted(load)
               required
               maxlength="50"
               placeholder="예: Java"
+              :disabled="saving"
             />
 
             <datalist id="languages">
@@ -202,44 +192,74 @@ onMounted(load)
               v-model="form.framework"
               maxlength="100"
               placeholder="예: Spring Boot, Vue"
+              :disabled="saving"
             />
           </label>
         </div>
 
-        <!-- 에러 메시지 -->
-        <label>
-          <span>에러 메시지 <span class="required">*</span></span>
-
-          <textarea
-            v-model="form.errorMessage"
-            required
-            rows="6"
-            placeholder="발생한 에러 메시지를 입력해 주세요."
-          />
-
-          <small>
-            {{ byteLength(form.errorMessage).toLocaleString() }}
-            / 65,535 bytes
-          </small>
-        </label>
-
-        <!-- 에러 발생 코드 -->
-        <label>
-          <span>관련 코드</span>
-
-          <textarea
-            v-model="form.codeSnippet"
-            class="code-input"
-            rows="10"
-            spellcheck="false"
-            placeholder="에러가 발생한 코드를 입력해 주세요."
-          />
-
-          <small>
-            {{ byteLength(form.codeSnippet).toLocaleString() }}
-            / 65,535 bytes
-          </small>
-        </label>
+        <section class="error-detail-list" aria-label="파일별 에러 상세 정보">
+          <article
+            v-for="(detail, index) in form.details"
+            :key="index"
+            class="error-detail-card"
+          >
+            <div class="ts-row error-detail-heading">
+              <h3>Error #{{ index + 1 }}</h3>
+              <button
+                v-if="form.details.length > 1"
+                class="ts-btn danger"
+                type="button"
+                :disabled="saving"
+                :aria-label="`Error #${index + 1} 삭제`"
+                @click="removeDetail(index)"
+              >
+                삭제
+              </button>
+            </div>
+            <label>
+              <span>파일명 또는 파일 경로 <span class="muted">(선택)</span></span>
+              <input
+                v-model="detail.filePath"
+                maxlength="500"
+                placeholder="예: src/components/Search.vue"
+                :disabled="saving"
+              />
+            </label>
+            <label>
+              <span>에러 메시지 <span class="required">*</span></span>
+              <textarea
+                v-model="detail.errorMessage"
+                required
+                rows="5"
+                placeholder="해당 파일에서 발생한 에러 메시지를 입력해 주세요."
+                :disabled="saving"
+              />
+              <small>
+                {{ utf8Bytes(detail.errorMessage).toLocaleString() }}
+                / 65,535 bytes
+              </small>
+            </label>
+            <label>
+              <span>관련 코드 <span class="muted">(선택)</span></span>
+              <textarea
+                v-model="detail.codeSnippet"
+                class="code-input"
+                rows="8"
+                spellcheck="false"
+                placeholder="이 파일의 관련 코드를 입력해 주세요."
+                :disabled="saving"
+              />
+            </label>
+          </article>
+          <button
+            class="ts-btn"
+            type="button"
+            :disabled="saving || form.details.length >= MAX_ERROR_DETAILS"
+            @click="addDetail"
+          >
+            ＋ 에러 메시지 및 관련 코드 추가
+          </button>
+        </section>
 
         <!-- 보안 안내 -->
         <div class="security-notice">
@@ -304,6 +324,50 @@ small {
   font-family: Consolas, monospace;
   line-height: 1.7;
   tab-size: 4;
+}
+
+.error-detail-list {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.error-detail-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #11182780;
+}
+
+.error-detail-card label,
+.error-detail-card input,
+.error-detail-card textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.error-detail-heading {
+  margin-bottom: 2px;
+}
+
+.error-detail-heading h3 {
+  color: #c4b5fd;
+  font-size: 16px;
+}
+
+.error-detail-card .ts-tag,
+.error-detail-card pre {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--muted);
 }
 
 .security-notice {

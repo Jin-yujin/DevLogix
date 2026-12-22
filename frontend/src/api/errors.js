@@ -1,6 +1,7 @@
 
 import api from './axios.js'
 import { validId } from './troubleshooting.js'
+import { errorRequestBody } from '../components/errors/errorDetails.js'
 
 const root = '/errors'
 
@@ -16,17 +17,6 @@ function checked(id) {
 async function result(request) {
   const { data } = await request
   return data.data
-}
-
-// 등록 및 수정 요청 데이터
-function body(form) {
-  return {
-    title: form.title,
-    language: form.language,
-    framework: form.framework || null,
-    errorMessage: form.errorMessage,
-    codeSnippet: form.codeSnippet || null,
-  }
 }
 
 // 에러 목록 조회 및 검색, 필터링
@@ -55,12 +45,12 @@ export function getError(id) {
 
 // 에러 등록
 export function createError(form) {
-  return result(api.post(root, body(form)))
+  return result(api.post(root, errorRequestBody(form)))
 }
 
 // 에러 수정
 export function updateError(id, form) {
-  return result(api.put(root + '/' + checked(id), body(form)))
+  return result(api.put(root + '/' + checked(id), errorRequestBody(form)))
 }
 
 // 에러 삭제

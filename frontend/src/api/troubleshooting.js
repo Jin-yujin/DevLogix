@@ -41,6 +41,19 @@ export async function getRecord(id) {
 export const createRecord = (errorId, form) =>
   result(api.post('/errors/' + checked(errorId) + root, body(form)))
 export const updateRecord = (id, form) => result(api.put(root + '/' + checked(id), body(form)))
+export const analyzeImprovement = (errorId, form) =>
+  result(
+    api.post(
+      '/errors/' + checked(errorId) + root + '/improvement-analysis',
+      {
+        originalCode: form.originalCode,
+        improvedCode: form.improvedCode,
+        resolutionNote: form.resolutionNote,
+        improvementReason: form.improvementReason,
+      },
+      { timeout: 80000 },
+    ),
+  )
 export const deleteRecord = (id) => result(api.delete(root + '/' + checked(id)))
 
 export async function setFavorite(record, isFavorite) {

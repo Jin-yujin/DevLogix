@@ -31,6 +31,8 @@ public enum ErrorCode {
 
     // AI 관련 오류
     AI_SENSITIVE_INPUT(HttpStatus.BAD_REQUEST, "비밀번호나 API Key 등 민감정보를 제거해 주세요."),
+    AI_CODE_REQUIRED(HttpStatus.BAD_REQUEST, "Before와 After 코드를 모두 입력해 주세요."),
+    AI_CODE_UNCHANGED(HttpStatus.BAD_REQUEST, "Before와 After 코드가 동일해 분석할 변경 사항이 없습니다."),
     AI_ANALYSIS_FAILED(HttpStatus.BAD_GATEWAY, "AI 분석에 실패했습니다."),
     AI_ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 분석 결과를 찾을 수 없습니다.");
 
