@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { getDashboard } from '../api/dashboard.js'
 import { useAuthStore } from '../stores/auth'
+import { seoulCalendarDate, serviceUseDays } from '../utils/seoulDates.js'
 
 const auth = useAuthStore()
 const profile = ref(null)
@@ -12,15 +13,8 @@ const failure = ref('')
 const notice = ref('')
 const nickname = ref('')
 
-const joinedDate = computed(() => {
-  if (!profile.value?.createdAt) return ''
-  return new Date(profile.value.createdAt).toLocaleDateString('ko-KR')
-})
-const serviceDays = computed(() => {
-  if (!profile.value?.createdAt) return 0
-  const elapsed = Date.now() - new Date(profile.value.createdAt).getTime()
-  return Math.max(0, Math.floor(elapsed / 86400000))
-})
+const joinedDate = computed(() => seoulCalendarDate(profile.value?.createdAt) || '—')
+const serviceDays = computed(() => serviceUseDays(profile.value?.createdAt))
 
 async function load() {
   loading.value = true
@@ -68,6 +62,7 @@ onMounted(load)
         <h2>마이페이지</h2>
         <p class="muted">회원 정보와 DevLogix에 쌓인 기록을 확인하세요.</p>
       </div>
+      <RouterLink class="ts-btn" to="/trash">휴지통</RouterLink>
     </div>
 
     <p v-if="loading" role="status">회원 정보를 불러오는 중입니다…</p>
@@ -89,7 +84,7 @@ onMounted(load)
           </div>
           <dl>
             <div><dt>가입일</dt><dd>{{ joinedDate }}</dd></div>
-            <div><dt>서비스 이용</dt><dd>{{ serviceDays }}일</dd></div>
+            <div><dt>서비스 이용</dt><dd>{{ serviceDays === null ? '—' : serviceDays + '일' }}</dd></div>
           </dl>
         </article>
 
@@ -240,6 +235,12 @@ onMounted(load)
 
 .nickname-form .primary {
   justify-self: start;
+  min-height: 44px;
+  height: auto;
+  padding: 10px 18px;
+  font-size: .95rem;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .readonly-field strong {

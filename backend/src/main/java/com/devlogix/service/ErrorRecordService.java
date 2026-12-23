@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,15 +27,18 @@ public class ErrorRecordService {
     private final ErrorRecordMapper errorRecordMapper;
     private final ErrorDetailMapper errorDetailMapper;
     private final ImageAttachmentService imageAttachmentService;
+    private final Clock clock;
 
     public ErrorRecordService(
             ErrorRecordMapper errorRecordMapper,
             ErrorDetailMapper errorDetailMapper,
-            ImageAttachmentService imageAttachmentService
+            ImageAttachmentService imageAttachmentService,
+            Clock clock
     ) {
         this.errorRecordMapper = errorRecordMapper;
         this.errorDetailMapper = errorDetailMapper;
         this.imageAttachmentService = imageAttachmentService;
+        this.clock = clock;
     }
 
     // 에러 등록
@@ -156,7 +161,7 @@ public class ErrorRecordService {
 
         findById(id, userId);
 
-        if (errorRecordMapper.delete(id, userId) == 0) {
+        if (errorRecordMapper.softDelete(id, userId, LocalDateTime.now(clock)) == 0) {
             throw new BusinessException(ErrorCode.ERROR_RECORD_NOT_FOUND);
         }
     }
@@ -171,9 +176,14 @@ public class ErrorRecordService {
 
         validateStatus(status);
 
-        findById(id, userId);
-
-        errorRecordMapper.updateStatus(id, userId, status);
+        String currentStatus = errorRecordMapper.findStatusForUpdate(id, userId);
+        if (currentStatus == null) {
+            throw new BusinessException(ErrorCode.ERROR_RECORD_NOT_FOUND);
+        }
+        if (!currentStatus.equals(status)) {
+            errorRecordMapper.updateStatus(id, userId, status);
+            errorRecordMapper.insertStatusHistory(id, userId, status, LocalDateTime.now(clock));
+        }
 
         return findById(id, userId);
     }

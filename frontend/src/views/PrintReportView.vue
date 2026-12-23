@@ -3,10 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { getError, listAnalyses } from '../api/errors.js'
 import { getRecord } from '../api/troubleshooting.js'
+import { getGrowthReport } from '../api/growthReports.js'
 import { getErrorDetails } from '../components/errors/errorDetails.js'
 import ImageAttachments from '../components/ImageAttachments.vue'
+import AnalysisWarning from '../components/AnalysisWarning.vue'
 import { useAuthStore } from '../stores/auth'
-import { buildRecordReport } from '../utils/recordReports.js'
+import { buildGrowthReport, buildRecordReport } from '../utils/recordReports.js'
+import { validWeek } from '../utils/growthWeeks.js'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -18,13 +21,15 @@ const imagesReady = ref(true)
 const imageFailure = ref(false)
 const failure = ref('')
 const kind = computed(() => route.params.kind)
-const report = computed(() => record.value
-  ? buildRecordReport(kind.value, record.value, {
+const report = computed(() => {
+  if (!record.value) return null
+  if (kind.value === 'growth') return buildGrowthReport(record.value)
+  return buildRecordReport(kind.value, record.value, {
     details: details.value,
     analysis: analysis.value,
     author: auth.user?.nickname || '',
   })
-  : null)
+})
 
 async function load() {
   loading.value = true
@@ -39,6 +44,8 @@ async function load() {
     } else if (kind.value === 'troubleshooting') {
       record.value = await getRecord(route.params.id)
       imagesReady.value = !(record.value.images?.length)
+    } else if (kind.value === 'growth' && validWeek(route.params.id)) {
+      record.value = await getGrowthReport(route.params.id)
     } else {
       throw new Error('보고서 종류가 올바르지 않습니다.')
     }
@@ -82,7 +89,7 @@ onMounted(load)
       <article class="print-report">
         <header class="report-brand">
           <strong>DevLogix</strong>
-          <span>{{ report.kind }} 기술 보고서</span>
+          <span>{{ kind === 'growth' ? report.kind : report.kind + ' 기술 보고서' }}</span>
         </header>
         <h1>{{ report.title }}</h1>
 
@@ -98,6 +105,7 @@ onMounted(load)
           <article v-for="item in section.blocks" :key="item.label" class="report-block">
             <h3>{{ item.label }}</h3>
             <pre v-if="item.type === 'code'">{{ item.value }}</pre>
+            <AnalysisWarning v-else-if="item.type === 'warning'">{{ item.value }}</AnalysisWarning>
             <p v-else>{{ item.value }}</p>
           </article>
         </section>

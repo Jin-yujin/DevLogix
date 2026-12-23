@@ -1,6 +1,7 @@
 package com.devlogix.troubleshooting.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 
@@ -27,7 +28,9 @@ public record TroubleshootingRequest(
                 example = "빈 결과에서도 화면이 표시된다.")
         String improvementEffect,
         @Schema(description = "선택 기타 메모 · 최대 5,000자", maxLength = 5000)
-        String otherMemo
+        String otherMemo,
+        @Schema(description = "사용자가 저장을 선택한 AI 개선 효과 분석 결과")
+        @Valid ImprovementAnalysisResponse improvementAnalysis
 ) {
     @Schema(hidden = true)
     @AssertTrue(message = "제목은 200자까지 입력할 수 있습니다.")

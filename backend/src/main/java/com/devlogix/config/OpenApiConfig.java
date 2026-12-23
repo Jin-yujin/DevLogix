@@ -36,7 +36,9 @@ public class OpenApiConfig {
                         .addProperty("message", new StringSchema())
                         .addProperty("data", new Schema<>().type("null")));
         error(components, ErrorCode.INVALID_INPUT, "필수 항목, 형식, 길이 또는 경로 ID 오류");
+        error(components, ErrorCode.NOT_FOUND, "요청한 기록이 없거나 현재 사용자가 접근할 수 없음");
         error(components, ErrorCode.DUPLICATE_EMAIL, "이미 가입된 이메일");
+        error(components, ErrorCode.AI_ANALYSIS_STALE, "저장 요청과 AI 분석의 입력이 다름");
         error(components, ErrorCode.INVALID_CREDENTIALS, "이메일 또는 비밀번호 불일치");
         error(components, ErrorCode.INVALID_CURRENT_PASSWORD, "현재 비밀번호 불일치");
         error(components, ErrorCode.PASSWORD_UNCHANGED, "새 비밀번호가 기존 비밀번호와 동일");

@@ -11,6 +11,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const dismiss = ref(null)
 const trigger = ref(null)
+const profileTrigger = ref(null)
 const profileMenuOpen = ref(false)
 const open = ref(
   typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches,
@@ -19,6 +20,7 @@ let mobile
 
 async function closeMenu() {
   if (!open.value) return
+  closeProfileMenu()
   open.value = false
   await nextTick()
   trigger.value?.focus()
@@ -37,6 +39,7 @@ function closeMobileMenu() {
   if (mobile?.matches) closeMenu()
 }
 function syncViewport(event) {
+  closeProfileMenu()
   open.value = !event.matches
 }
 function logout() {
@@ -46,6 +49,16 @@ function logout() {
 }
 function closeProfileMenu() {
   profileMenuOpen.value = false
+}
+function selectProfileLink() {
+  closeProfileMenu()
+  closeMobileMenu()
+}
+function dismissProfileMenu(event) {
+  if (!profileMenuOpen.value) return
+  event.stopPropagation()
+  closeProfileMenu()
+  profileTrigger.value?.focus()
 }
 function closeMenus() {
   closeProfileMenu()
@@ -87,27 +100,30 @@ onUnmounted(() => mobile?.removeEventListener('change', syncViewport))
         </RouterLink>
       </nav>
       <footer>
-        <div class="profile-menu-container">
+        <div class="profile-menu-container" @keydown.esc="dismissProfileMenu">
           <button
+            ref="profileTrigger"
             class="profile-toggle"
             type="button"
-            aria-haspopup="menu"
             aria-controls="profile-menu"
             :aria-expanded="profileMenuOpen"
             @click="profileMenuOpen = !profileMenuOpen"
           >
             <span class="avatar">{{ Array.from(auth.user?.nickname || '')[0] }}</span>
-            <strong>{{ auth.user?.nickname }}</strong>
-            <span class="profile-caret" aria-hidden="true">⌃</span>
+            <strong :title="auth.user?.nickname">{{ auth.user?.nickname }}</strong>
+            <AppIcon class="profile-caret" name="chevron-up" />
           </button>
-          <div v-if="profileMenuOpen" id="profile-menu" class="profile-menu" role="menu">
-            <RouterLink to="/mypage" role="menuitem" @click="closeProfileMenu">
+          <div v-if="profileMenuOpen" id="profile-menu" class="profile-menu">
+            <RouterLink to="/mypage" @click="selectProfileLink">
               <AppIcon name="user" /> 마이페이지
             </RouterLink>
-            <RouterLink to="/password-change" role="menuitem" @click="closeProfileMenu">
+            <RouterLink to="/password-change" @click="selectProfileLink">
               <AppIcon name="lock" /> 비밀번호 변경
             </RouterLink>
-            <button type="button" role="menuitem" @click="logout">
+            <RouterLink to="/trash" @click="selectProfileLink">
+              <AppIcon name="trash" /> 휴지통
+            </RouterLink>
+            <button type="button" @click="logout">
               <AppIcon name="logout" /> 로그아웃
             </button>
           </div>

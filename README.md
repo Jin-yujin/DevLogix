@@ -20,9 +20,11 @@ AI 기반 개발자 에러 분석 및 트러블슈팅 지식 관리 서비스입
 | AI 에러 분석 | 다중 에러 상세 기반 GMS 분석, 구조화 결과 저장, 재분석·이력 조회 | 팀원 A |
 | 대시보드 | 부모 에러 기준 해결·활용률, 기간별 에러/트러블슈팅, 기술 통계, 미해결·최근 활동 | 팀원 A |
 | 트러블슈팅 | 에러 연결, 이미지·기타 메모, Before/After 코드, WHY·개선 효과, Myers 기반 Diff | 팀원 B |
-| AI 개선 효과 분석 | 저장 전 Before/After 분석, 항목별 미리보기, 사용자가 선택한 추천 문장 반영 | 팀원 B |
+| AI 개선 효과 분석 | 항목별 미리보기, 트러블슈팅 저장 시 분석 결과 보관, 입력 변경 시 이전 분석 표시 | 팀원 B |
 | 즐겨찾기 | 등록·해제, 사용자별 목록, 상세 상태 동기화 | 팀원 B |
-| 내보내기 | 이미지 포함 Markdown ZIP, 브라우저 인쇄 기반 PDF 저장 | 팀원 B |
+| 휴지통 | 에러와 트러블슈팅 복원, 7일 경과 후 자동 영구 삭제 | 팀원 B |
+| 주간 성장 리포트 | 주간 통계, AI 학습 분석, 다음 주 목표 및 포트폴리오 후보 | 팀원 B |
+| 내보내기 | 상세 기록과 주간 성장 리포트 Markdown, 이미지 포함 기록 ZIP, 브라우저 PDF 저장 | 팀원 B |
 | 공통 UI | 언어 검색형 선택, 프로필 메뉴, 반응형 화면과 실패·빈 상태 처리 | 팀원 B |
 
 로그아웃은 브라우저의 Access Token과 사용자 상태를 제거합니다. 로그아웃은 서버 토큰을 폐기하지 않지만 비밀번호 변경은 토큰 버전을 증가시켜 기존 JWT를 무효화합니다. 자동 갱신은 제공하지 않습니다.
@@ -75,6 +77,9 @@ erDiagram
     ERROR_RECORDS ||--|{ ERROR_DETAILS : contains
     ERROR_RECORDS ||--o{ AI_ANALYSES : has_history
     ERROR_RECORDS ||--o{ TROUBLESHOOTINGS : has_solutions
+    ERROR_RECORDS ||--o{ ERROR_STATUS_HISTORY : has_transitions
+    TROUBLESHOOTINGS ||--o{ TROUBLESHOOTING_IMPROVEMENT_ANALYSES : has_analyses
+    USERS ||--o{ WEEKLY_GROWTH_REPORTS : owns
     ERROR_RECORDS ||--o{ IMAGE_ATTACHMENTS : includes
     TROUBLESHOOTINGS ||--o{ IMAGE_ATTACHMENTS : includes
 
@@ -99,6 +104,7 @@ erDiagram
         VARCHAR status
         DATETIME created_at
         DATETIME updated_at
+        DATETIME deleted_at
     }
     ERROR_DETAILS {
         BIGINT id PK
@@ -131,6 +137,42 @@ erDiagram
         BOOLEAN is_favorite
         DATETIME created_at
         DATETIME updated_at
+        DATETIME deleted_at
+    }
+    ERROR_STATUS_HISTORY {
+        BIGINT id PK
+        BIGINT error_record_id FK
+        VARCHAR status
+        DATETIME changed_at
+    }
+    TROUBLESHOOTING_IMPROVEMENT_ANALYSES {
+        BIGINT id PK
+        BIGINT troubleshooting_id FK
+        TEXT summary
+        TEXT stability
+        TEXT performance
+        TEXT maintainability
+        TEXT considerations
+        TEXT suggested_effect
+        VARCHAR model_name
+        DATETIME analyzed_at
+        CHAR input_hash
+        LONGTEXT input_snapshot
+        DATETIME created_at
+    }
+    WEEKLY_GROWTH_REPORTS {
+        BIGINT id PK
+        BIGINT user_id FK
+        DATE week_start
+        DATE week_end
+        LONGTEXT statistics_snapshot
+        LONGTEXT evidence_snapshot
+        LONGTEXT report_content
+        CHAR evidence_hash
+        VARCHAR model_name
+        DATETIME generated_at
+        DATETIME created_at
+        DATETIME updated_at
     }
     IMAGE_ATTACHMENTS {
         BIGINT id PK
@@ -139,14 +181,14 @@ erDiagram
         BIGINT troubleshooting_id FK
         VARCHAR file_name
         VARCHAR content_type
-        BIGINT size_bytes
+        INT size_bytes
         INT sort_order
         LONGBLOB image_data
         DATETIME created_at
     }
 ```
 
-즐겨찾기는 별도 테이블이 아니라 `troubleshootings.is_favorite`로 저장됩니다. 이미지 BLOB은 `image_attachments`에 있으며 부모 기록 삭제 시 외래 키로 함께 삭제됩니다. 새 설치는 `database/schema.sql`을 실행하고, 기존 DB는 V2 후 [V3 마이그레이션 안내](docs/SETUP.md#v3-사용자-경험-마이그레이션)를 따릅니다. V3는 토큰 버전, 기타 메모, 이미지 저장 테이블을 추가합니다. 에러 부모를 삭제하면 상세 정보, AI 분석, 트러블슈팅과 첨부 이미지가 함께 삭제됩니다.
+즐겨찾기는 `troubleshootings.is_favorite`에 저장합니다. 휴지통 이동은 `deleted_at`을 기록하며 에러의 상세, AI 분석, 트러블슈팅과 첨부 이미지를 보존합니다. 영구 삭제할 때 외래 키가 연결 데이터도 삭제합니다. 성장 리포트는 사용자·주 시작일마다 한 건입니다. 신규 설치는 `database/schema.sql`을 사용하고, V3가 적용된 기존 DB는 V4 마이그레이션을 적용합니다. [PowerShell·MySQL CLI 설정 및 V4 절차](docs/SETUP.md#v4-휴지통-및-성장-리포트-마이그레이션)
 
 ## 기능 명세 및 API
 
@@ -173,6 +215,10 @@ erDiagram
 | 인증 이미지 조회 | `GET /api/images/{id}` | 200 |
 | 즐겨찾기 상태 변경 | `PATCH /api/troubleshootings/{id}/favorite` | 200 |
 | 대시보드 통계 | `GET /api/dashboard?days=30` | 200 |
+| 휴지통 목록 | `GET /api/trash` | 200 |
+| 복원 / 영구 삭제 | `POST /api/trash/{recordType}/{id}/restore`, `DELETE /api/trash/{recordType}/{id}` | 200 |
+| 주간 통계 / 리포트 조회 | `GET /api/growth-reports/weekly/statistics`, `GET /api/growth-reports/weekly` | 200 |
+| 주간 리포트 생성 / 재생성 | `POST /api/growth-reports/weekly/generate`, `POST /api/growth-reports/weekly/regenerate` | 200 |
 
 `GET /api/errors`는 선택 쿼리 `keyword`, `language`, `status`를 함께 적용합니다. keyword는 제목, 언어, 프레임워크, 기존 에러 메시지, 모든 상세의 에러 메시지와 파일 경로를 대소문자 구분 없이 부분 검색하고 앞뒤 공백을 제거합니다. 자유 입력 `language`도 대소문자 구분 없는 부분 검색이며 앞뒤 공백을 제거하고 빈 입력은 필터를 적용하지 않습니다. 여러 상세가 일치해도 부모 에러는 한 번만 반환됩니다. 상태 값은 `SOLVED` 또는 `UNSOLVED`입니다. 페이지네이션은 없으며 목록은 최신순입니다.
 
@@ -214,7 +260,7 @@ erDiagram
 }
 ```
 
-AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `improvedCode`, `resolutionNote`, `improvementReason`을 보내 실행할 수 있습니다. 서버는 경로의 에러 ID와 로그인 사용자 소유권을 확인하고 해당 에러의 모든 상세 정보를 분석 자료에 포함합니다. 응답은 `summary`, `stability`, `performance`, `maintainability`, `considerations`, `suggestedEffect`이며 DB에 저장하지 않습니다. 프론트엔드는 결과를 안전한 텍스트로 미리 보여주고, 사용자가 선택한 경우에만 추천 문장을 기존 개선 효과에 추가합니다. WHY는 자동 변경하지 않습니다.
+AI 개선 효과 분석은 트러블슈팅 저장 전 `originalCode`, `improvedCode`, `resolutionNote`, `improvementReason`과 소유한 에러의 상세를 바탕으로 실행합니다. 분석 응답의 `data`에는 분석 본문, 분석 시각, 모델, 입력 스냅샷, 저장 검증 정보가 포함됩니다. 작성·수정 요청의 `improvementAnalysis`에 새 결과를 포함하면 트러블슈팅과 함께 저장합니다. 일반 편집은 기존 분석을 보존하며 분석 대상이 바뀌면 상세와 내보내기에 이전 결과로 표시합니다. 추천 문장은 사용자가 반영을 선택할 때 개선 효과에 추가됩니다. [트러블슈팅 개선 분석 API](docs/INTEGRATION.md#ai-트러블슈팅-개선-효과-분석)
 
 ```json
 {
@@ -226,10 +272,15 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
     "performance": "측정 자료가 없어 성능 효과를 판단할 수 없습니다.",
     "maintainability": "실제 변경으로 확인되는 유지보수성 변화",
     "considerations": "잠재 부작용 또는 회귀 테스트 항목",
-    "suggestedEffect": "개선 효과 입력란에 추가할 추천 문장"
+    "suggestedEffect": "개선 효과 입력란에 추가할 추천 문장",
+    "modelName": "gpt-4o-mini",
+    "analyzedAt": "2026-12-23T12:00:00",
+    "stale": false
   }
 }
 ```
+
+위 예시는 표시용 필드 일부입니다. 저장할 때는 실제 응답의 전체 `data`를 사용합니다.
 
 ### 공통 응답 예시
 
@@ -253,7 +304,13 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
 
 분석은 사용자가 에러 상세에서 명시적으로 요청할 때에만 GMS를 호출합니다. 저장된 에러 정보가 백엔드에서 GMS로 전송되므로 민감정보는 먼저 제거해야 합니다. 분석 결과는 `rootCause`, `explanation`, `solution`, `suggestedCode`로 저장되며 실제 적용 코드는 트러블슈팅의 `improvedCode`에 따로 기록합니다. 키가 없거나 GMS/응답에 문제가 있으면 502를 반환하고, 다른 CRUD 기능은 계속 사용할 수 있습니다.
 
-에러 분석은 파일별 `details`의 경로, 메시지, 코드를 저장 순서대로 전달합니다. AI 프롬프트는 파일 역할과 에러 위치, 근거가 확인되는 파일 간 데이터 흐름·의존 관계, 근본 원인과 파생 오류를 구분하도록 요청합니다. 해결 단계는 줄바꿈된 번호 목록으로, 수정 방향과 가능한 파일별 코드 예시를 제시하도록 합니다. 확인할 수 없는 API·코드 관계는 추정으로 표시하고 실제 실행·측정 사실을 만들어내지 않도록 제한합니다. 추천 코드가 없으면 JSON null을 사용하며 화면은 빈 값과 과거의 문자열 `"null"`을 코드로 표시하지 않습니다. 대시보드의 에러 수와 해결률은 상세 카드가 아니라 부모 `error_records`를 기준으로 계산합니다. 개선 효과 분석은 별도 요청이며 저장하지 않는 미리보기 기능입니다. 서버 측 사용자별 AI 호출 제한과 사용량 관리는 아직 구현되지 않았습니다.
+에러 분석은 파일별 `details`의 경로, 메시지, 코드를 저장 순서대로 전달합니다. AI 프롬프트는 파일 역할과 에러 위치, 근거가 확인되는 파일 간 데이터 흐름·의존 관계, 근본 원인과 파생 오류를 구분하도록 요청합니다. 해결 단계는 줄바꿈된 번호 목록으로, 수정 방향과 가능한 파일별 코드 예시를 제시하도록 합니다. 확인할 수 없는 API·코드 관계는 추정으로 표시하고 실제 실행·측정 사실을 만들어내지 않도록 제한합니다. 개선 효과 분석과 성장 리포트 AI 분석은 사용자가 생성 버튼을 누를 때 호출합니다.
+
+### 휴지통과 주간 성장 리포트
+
+- 휴지통은 프로필 메뉴와 마이페이지에서 엽니다. 일반 화면과 내보내기에서 삭제된 기록과 삭제된 에러의 하위 기록을 숨깁니다. 부모 에러를 복원하면 연결 데이터가 다시 표시되며, 먼저 개별 삭제된 트러블슈팅은 휴지통에 남습니다. 자동 정리는 7일이 지난 기록을 삭제하며 기본 점검 간격은 1시간입니다.
+- 사이드바의 **Growth Report** 또는 대시보드 바로가기에서 주간 통계와 저장된 리포트를 봅니다. 주간 범위는 한국 표준시 월요일부터 일요일까지입니다. 주중 해결 전환은 에러당 한 번 세고, 신규 에러 해결률은 해당 주 신규 에러 중 현재 해결 상태인 비율입니다.
+- 원본을 수정하면 저장된 분석과 생성 일시·모델을 유지하고, 현재 통계와 분석의 기준 시점 차이를 경고합니다. 원본을 삭제하면 안전하게 분리할 수 없는 분석 본문과 추천 사유를 숨깁니다. 새 분석은 재생성 버튼으로 요청하며 Markdown과 PDF도 같은 공개 정책을 적용합니다. [API 및 집계 세부 기준](docs/INTEGRATION.md#주간-성장-리포트)
 
 ## 대시보드 집계
 
@@ -299,7 +356,7 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
 
 상세 절차 및 Windows PowerShell 예시는 [`docs/SETUP.md`](docs/SETUP.md), API/GMS 연동 설명은 [`docs/INTEGRATION.md`](docs/INTEGRATION.md)를 참고하세요.
 
-필수 환경은 JDK 17, Node.js `^22.18.0` 또는 `>=24.12.0`, MySQL 8.4.x입니다. MySQL에서 `database/schema.sql`을 실행하고 백엔드 실행 환경에 다음 변수를 지정합니다.
+필수 환경은 JDK 17, Node.js `^22.18.0` 또는 `>=24.12.0`, MySQL 8.4.x입니다. 신규 DB는 `database/schema.sql`을 실행하고, V3까지 적용된 DB는 V4 마이그레이션을 적용한 뒤 백엔드 실행 환경에 다음 변수를 지정합니다. [설치 및 V4 검증 절차](docs/SETUP.md)
 
 | 환경변수 | 필수 | 설명 |
 |---|---|---|
@@ -308,6 +365,8 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
 | `SPRING_PROFILES_ACTIVE` | 개발용 | Swagger 및 로컬 DB 테스트용 `dev`; 운영은 `prod` |
 | `GMS_API_KEY` | 분석 시 | 백엔드 전용 GMS API Key. 미설정 시 분석 생성은 실패하지만 나머지 기능 사용 가능 |
 | `GMS_MODEL` | 선택 | GMS 모델명, 기본값 `gpt-4o-mini`, 최대 100자 |
+| `DEVLOGIX_TRASH_PURGE_ENABLED` | 선택 | 자동 영구 삭제 활성 여부, 기본값 `true` |
+| `DEVLOGIX_TRASH_PURGE_INTERVAL_MS` | 선택 | 자동 정리 간격, 기본값 `3600000` |
 
 민감한 값은 Git, 프론트엔드 `VITE_` 변수, 공유 실행 구성이나 로그에 넣지 않습니다.
 
@@ -352,7 +411,11 @@ node --test tests\*.test.js
 
 `npm run lint`도 검사 전용이며 파일을 변경하지 않습니다. 자동 수정은 명시적으로 `npm run lint:fix`를 실행할 때만 수행됩니다. 백엔드 통합 테스트는 H2 및 GMS Mock을 사용하므로 실제 MySQL 데이터나 GMS 사용량을 변경하지 않습니다.
 
-2026-12-22 최종 회귀 검증: `gradlew.bat clean build` 성공, 백엔드 40개 테스트 통과. 프론트엔드 빌드와 `lint:check` 성공, 28개 테스트 통과. Mock API 브라우저 검증에서 로그인, 다중 에러 등록·상세, AI 에러 분석, AI 개선 효과 미리보기·반영, 트러블슈팅 저장·수정, 즐겨찾기 및 로그아웃을 확인했습니다. 사이드바를 1920×1080, 1366×768, 390×844 CSS 뷰포트에서 확인했고 긴 코드의 내부 가로 스크롤 및 브라우저 콘솔 오류가 없음을 확인했습니다. 테스트 중 API 요청은 Mock 처리했으며 실제 MySQL 마이그레이션과 GMS 호출은 하지 않았습니다.
+3차 개발 검증에서 백엔드 H2·GMS Mock 테스트 58개와 프론트엔드 테스트 44개가 통과했습니다. 프론트엔드 빌드와 `lint:check`도 통과했습니다. Mock API를 사용하는 Chrome에서 휴지통 필터·복원·영구 삭제 확인창, 성장 리포트 생성, 390px 화면, 긴 한글을 넣은 PDF 인쇄와 이전 분석 숨김을 확인했습니다. 실제 MySQL V4 적용과 외부 GMS 호출은 실행하지 않았습니다.
+
+최종 QA에서는 백엔드 H2·GMS Mock 테스트 63개, 프론트엔드 테스트 46개, 양쪽 빌드와 프론트엔드 린트를 통과했습니다. 모의 Chrome에서 성장 리포트 원본 수정·삭제에 따른 PDF 표시, 모바일 프로필 메뉴, 휴지통 검색, 긴 Before/After 코드의 독립 스크롤을 확인했습니다. 적용된 V4 스키마를 사용하므로 최종 QA를 위한 추가 마이그레이션은 없습니다.
+
+2026-12-22의 2차 회귀 검증에서는 `gradlew.bat clean build`와 백엔드 40개 테스트, 프론트엔드 빌드·`lint:check`·28개 테스트가 통과했습니다. Mock API 브라우저에서 로그인, 다중 에러 등록·상세, AI 에러 분석, AI 개선 효과 미리보기·반영, 트러블슈팅 저장·수정, 즐겨찾기 및 로그아웃을 확인했습니다. 사이드바는 1920×1080, 1366×768, 390×844 CSS 뷰포트에서 확인했습니다.
 
 ## 팀원별 역할
 

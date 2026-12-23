@@ -3,6 +3,7 @@ import { computed, reactive, ref, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import ImageAttachments from '../components/ImageAttachments.vue'
+import ImprovementAnalysisPanel from '../components/troubleshooting/ImprovementAnalysisPanel.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js'
 import { textFields, validateRecord } from '../components/troubleshooting/fields'
 import {
@@ -36,6 +37,8 @@ const saveFailure = ref('')
 const analysisLoading = ref(false)
 const analysisError = ref('')
 const analysisResult = ref(null)
+const storedAnalysis = ref(null)
+const hasNewAnalysis = ref(false)
 const analysisSnapshot = ref('')
 const analysisNotice = ref('')
 const editor = ref(null)
@@ -54,6 +57,7 @@ const { markClean, markSaved } = useUnsavedChanges(
   () => ({
     errorId: selected.value,
     ...form,
+    analysisProof: hasNewAnalysis.value ? analysisResult.value?.analysisProof : null,
     existingImageIds: existingImages.value.map((image) => image.id),
     newImages: newImages.value.map(({ name, size, lastModified }) => ({ name, size, lastModified })),
   }),
@@ -61,27 +65,34 @@ const { markClean, markSaved } = useUnsavedChanges(
   '작성 중인 내용이 있습니다. 페이지를 이동하면 입력한 내용이 사라집니다. 이동할까요?',
 )
 const analysisInput = () => ({
-  errorId: selected.value,
+  errorId: String(selected.value),
   originalCode: form.originalCode,
   improvedCode: form.improvedCode,
   resolutionNote: form.resolutionNote,
   improvementReason: form.improvementReason,
 })
 const analysisStale = computed(
-  () => Boolean(analysisResult.value) && JSON.stringify(analysisInput()) !== analysisSnapshot.value,
+  () => Boolean(analysisResult.value) &&
+    (analysisResult.value.stale || JSON.stringify(analysisInput()) !== analysisSnapshot.value),
 )
 const effectAlreadyApplied = computed(
   () =>
     Boolean(analysisResult.value?.suggestedEffect) &&
     form.improvementEffect.includes(analysisResult.value.suggestedEffect.trim()),
 )
-const analysisFields = [
-  { key: 'summary', label: '개선 내용 요약' },
-  { key: 'stability', label: '안정성 개선' },
-  { key: 'performance', label: '성능 관련 개선 가능성' },
-  { key: 'maintainability', label: '가독성 및 유지보수성' },
-  { key: 'considerations', label: '추가 고려 사항' },
-]
+function showStoredAnalysis() {
+  hasNewAnalysis.value = false
+  analysisResult.value = storedAnalysis.value
+  const snapshot = storedAnalysis.value?.inputSnapshot
+  analysisSnapshot.value = snapshot ? JSON.stringify({
+    errorId: String(snapshot.errorId),
+    originalCode: snapshot.originalCode,
+    improvedCode: snapshot.improvedCode,
+    resolutionNote: snapshot.resolutionNote,
+    improvementReason: snapshot.improvementReason,
+  }) : ''
+  analysisNotice.value = ''
+}
 
 async function load() {
   loading.value = true
@@ -92,6 +103,8 @@ async function load() {
       selected.value = item.errorRecordId
       options.value = [{ id: item.errorRecordId, title: item.errorTitle }]
       for (const key of Object.keys(form)) form[key] = item[key] ?? ''
+      storedAnalysis.value = item.improvementAnalysis ?? null
+      showStoredAnalysis()
       existingImages.value = item.images || []
       initialImageIds.value = existingImages.value.map((image) => image.id)
     } else if (route.query.errorId !== undefined) {
@@ -136,6 +149,7 @@ async function analyzeEffect() {
   try {
     analysisResult.value = await analyzeImprovement(submittedInput.errorId, submittedInput)
     analysisSnapshot.value = JSON.stringify(submittedInput)
+    hasNewAnalysis.value = true
   } catch (error) {
     analysisError.value = error.message
   } finally {
@@ -144,7 +158,7 @@ async function analyzeEffect() {
 }
 
 function applySuggestedEffect() {
-  if (!analysisResult.value || analysisStale.value || effectAlreadyApplied.value) return
+  if (!analysisResult.value?.suggestedEffect?.trim() || analysisStale.value || effectAlreadyApplied.value) return
   const suggestion = analysisResult.value.suggestedEffect.trim()
   const existing = form.improvementEffect.trimEnd()
   form.improvementEffect = existing ? existing + '\n\n' + suggestion : suggestion
@@ -165,10 +179,12 @@ async function save() {
   }
   saving.value = true
   try {
+    const payload = { ...form }
+    if (hasNewAnalysis.value && !analysisStale.value) payload.improvementAnalysis = analysisResult.value
     const saved = id
       ? await updateRecord(
         id,
-        form,
+        payload,
         imageChanges.value
           ? {
             keepImageIds: existingImages.value.map((image) => image.id),
@@ -176,7 +192,7 @@ async function save() {
           }
           : null,
       )
-      : await createRecord(selected.value, form, newImages.value)
+      : await createRecord(selected.value, payload, newImages.value)
     if (id && editor.value) {
       markSaved()
       await router.replace('/troubleshootings/' + saved.id)
@@ -341,25 +357,16 @@ async function retryStatusChange() {
             연결된 에러와 코드 변경을 분석하고 있습니다. 잠시만 기다려 주세요.
           </p>
           <p v-if="analysisError" role="alert">{{ analysisError }}</p>
-          <p v-if="analysisStale" class="analysis-stale" role="status">
-            분석 후 입력값이 변경되어 결과가 최신 상태가 아닙니다. 다시 분석해 주세요.
-          </p>
           <p v-if="analysisNotice" role="status">{{ analysisNotice }}</p>
-          <section
+          <ImprovementAnalysisPanel
             v-if="analysisResult"
-            class="improvement-preview"
-            aria-label="AI 개선 효과 분석 미리보기"
+            :analysis="analysisResult"
+            :preview="hasNewAnalysis"
+            :stale="analysisStale"
           >
-            <h3>AI 분석 결과 미리보기</h3>
-            <article v-for="field in analysisFields" :key="field.key">
-              <h4>{{ field.label }}</h4>
-              <p>{{ analysisResult[field.key] }}</p>
-            </article>
-            <article>
-              <h4>개선 효과 추천 문장</h4>
-              <p>{{ analysisResult.suggestedEffect }}</p>
-            </article>
+            <p v-if="hasNewAnalysis && analysisStale">기록을 저장해도 이 분석 결과는 추가되지 않습니다.</p>
             <button
+              v-if="analysisResult.suggestedEffect?.trim()"
               class="ts-btn"
               type="button"
               :disabled="analysisStale || effectAlreadyApplied"
@@ -367,7 +374,10 @@ async function retryStatusChange() {
             >
               {{ effectAlreadyApplied ? '이미 반영됨' : '개선 효과에 반영하기' }}
             </button>
-          </section>
+            <button v-if="hasNewAnalysis" class="ts-btn" type="button" @click="showStoredAnalysis">
+              이번 분석 제외
+            </button>
+          </ImprovementAnalysisPanel>
           <section class="ts-panel ts-fields">
             <h3>첨부 이미지 <span class="muted">(선택)</span></h3>
             <ImageAttachments

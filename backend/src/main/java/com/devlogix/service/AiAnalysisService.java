@@ -19,9 +19,11 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @Service
 public class AiAnalysisService {
+    private static final Pattern EMPTY_SUGGESTION = Pattern.compile("(?Ui)\\s*(?:null|undefined)?\\s*");
 
     private final GmsClient gmsClient;
     private final AiAnalysisMapper aiAnalysisMapper;
@@ -101,7 +103,7 @@ public class AiAnalysisService {
 
                 정보가 부족하면 추측이라고 명시하세요.
                 코드 수정이 불필요하면 suggestedCode는 null로 작성하세요.
-                문자열 "null", 빈 문자열 또는 공백만 있는 suggestedCode 대신 JSON null을 반환하세요.
+                문자열 "null", "undefined" 또는 공백 대신 JSON null을 반환하세요.
 
                 반드시 다음 형태의 JSON 객체만 반환하세요.
                 마크다운 코드 블록은 사용하지 마세요.
@@ -188,8 +190,9 @@ public class AiAnalysisService {
 
         errorRecordService.findById(errorRecordId, userId);
 
-        return aiAnalysisMapper.findAllByErrorRecordId(
-                errorRecordId, userId);
+        List<AiAnalysis> history = aiAnalysisMapper.findAllByErrorRecordId(errorRecordId, userId);
+        history.forEach(row -> row.suggestedCode = normalizeSuggestedCode(row.suggestedCode));
+        return history;
     }
 
 
@@ -198,7 +201,7 @@ public class AiAnalysisService {
     }
 
     private String normalizeSuggestedCode(String value) {
-        if (value == null || value.isBlank() || "null".equalsIgnoreCase(value.strip())) {
+        if (value == null || EMPTY_SUGGESTION.matcher(value).matches()) {
             return null;
         }
         return value;

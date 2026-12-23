@@ -84,6 +84,13 @@ test('이미지 첨부 변경은 multipart 계약을 사용하고 이미지가 �
     assert.equal(request.url, '/troubleshootings/9/with-images')
     assert.deepEqual(JSON.parse(await request.data.get('keepImageIds').text()), [])
 
+    const improvementAnalysis = { summary: '요약', analysisProof: 'test-proof', inputSnapshot: { errorId: 7 } }
+    await updateRecord(9, { ...form, improvementAnalysis }, { keepImageIds: [], newImages: [] })
+    assert.deepEqual(JSON.parse(await request.data.get('request').text()), { ...form, improvementAnalysis })
+
+    await createRecord(7, { ...form, improvementAnalysis })
+    assert.deepEqual(JSON.parse(request.data), { ...form, improvementAnalysis })
+
     await createRecord(7, form)
     assert.equal(request.url, '/errors/7/troubleshootings')
     assert.deepEqual(JSON.parse(request.data), form)
@@ -215,4 +222,15 @@ test('코드 비교는 HTML을 텍스트로 렌더링하고 들여쓰기를 보�
   assert.ok(html.includes('aria-label="Before 코드"'))
   assert.ok(html.includes('aria-label="After 코드"'))
   assert.equal(html.match(/diff-cell--changed/g)?.length, 2)
+  for (const [before, after] of [
+    ['B'.repeat(450), 'after()'],
+    ['before()', 'A'.repeat(450)],
+    ['B'.repeat(450), 'A'.repeat(450)],
+  ]) {
+    const comparison = await renderToString(createSSRApp(Comparison, { before, after }))
+    assert.equal(comparison.match(/class="diff-pane"/g)?.length, 2)
+    assert.equal(comparison.match(/class="diff-lines"/g)?.length, 2)
+    assert.ok(comparison.includes(before))
+    assert.ok(comparison.includes(after))
+  }
 })

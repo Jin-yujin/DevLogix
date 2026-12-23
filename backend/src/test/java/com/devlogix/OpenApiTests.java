@@ -46,27 +46,28 @@ class OpenApiTests extends AuthTestConfig {
         assertTrue(doc.path("security").isEmpty());
 
         var paths = doc.path("paths");
-        assertEquals(21, paths.size(), paths.propertyNames().toString());
+        assertEquals(28, paths.size(), paths.propertyNames().toString());
         check(paths, "/api/auth/signup", "post", "201", "400", "409");
         check(paths, "/api/auth/login", "post", "200", "400", "401");
         check(paths, "/api/users/me", "get", "200", "401", "404");
         check(paths, "/api/users/me", "put", "200", "400", "401", "404");
         check(paths, "/api/users/me/password", "post", "200", "400", "401", "404");
-        check(paths, "/api/errors/{errorId}/troubleshootings", "post", "201", "400", "401", "404");
+        check(paths, "/api/errors/{errorId}/troubleshootings", "post", "201", "400", "401", "404", "409");
         check(paths, "/api/errors/{errorId}/troubleshootings", "get", "200", "400", "401", "404");
         check(paths, "/api/troubleshootings", "get", "200", "401");
         check(paths, "/api/troubleshootings/favorites", "get", "200", "401");
-        for (String method : Set.of("get", "put", "delete")) {
+        for (String method : Set.of("get", "delete")) {
             check(paths, "/api/troubleshootings/{id}", method, "200", "400", "401", "404");
         }
+        check(paths, "/api/troubleshootings/{id}", "put", "200", "400", "401", "404", "409");
         check(paths, "/api/troubleshootings/{id}/favorite", "patch", "200", "400", "401", "404");
         check(paths, "/api/errors", "post", "201", "400", "401");
         check(paths, "/api/errors", "get", "200", "400", "401");
         check(paths, "/api/errors/with-images", "post", "201", "400", "401");
         check(paths, "/api/errors/{id}/with-images", "put", "200", "400", "401", "404");
         check(paths, "/api/errors/{errorId}/troubleshootings/with-images",
-                "post", "201", "400", "401", "404");
-        check(paths, "/api/troubleshootings/{id}/with-images", "put", "200", "400", "401", "404");
+                "post", "201", "400", "401", "404", "409");
+        check(paths, "/api/troubleshootings/{id}/with-images", "put", "200", "400", "401", "404", "409");
         assertTrue(paths.path("/api/images/{id}").path("get").path("security").toString().contains("bearerAuth"));
         for (String method : Set.of("get", "put", "delete")) {
             check(paths, "/api/errors/{id}", method, "200", "400", "401", "404");
@@ -84,6 +85,22 @@ class OpenApiTests extends AuthTestConfig {
                         .at("/post/tags/0").asString());
         assertEquals(2, doc.at("/components/schemas/ErrorRequest/required").size());
         assertFalse(paths.toString().contains("/api/test"));
+        checkNewOperation(paths, "/api/trash", "get", 0);
+        checkNewOperation(paths, "/api/trash/{recordType}/{id}/restore", "post", 2);
+        checkNewOperation(paths, "/api/trash/{recordType}/{id}", "delete", 2);
+        checkNewOperation(paths, "/api/growth-reports/weekly", "get", 1);
+        checkNewOperation(paths, "/api/growth-reports/weekly/statistics", "get", 1);
+        checkNewOperation(paths, "/api/growth-reports/weekly/generate", "post", 1);
+        checkNewOperation(paths, "/api/growth-reports/weekly/regenerate", "post", 1);
+    }
+
+    private void checkNewOperation(JsonNode paths, String path, String method, int parameters) {
+        var operation = paths.path(path).path(method);
+        assertTrue(operation.path("security").path(0).has("bearerAuth"), path);
+        assertEquals(parameters, operation.path("parameters").size(), path);
+        assertFalse(operation.has("requestBody"), path);
+        assertTrue(operation.path("responses").path("401").has("$ref"), path);
+        assertTrue(operation.path("responses").path("200").path("content").path("application/json").has("schema"), path);
     }
 
     private void check(JsonNode paths, String path, String method, String success, String... errors) {
@@ -153,7 +170,8 @@ class OpenApiTests extends AuthTestConfig {
         assertEquals(50, schemas.at("/NicknameRequest/properties/nickname/maxLength").asInt());
         assertEquals(3, schemas.at("/PasswordChangeRequest/required").size());
         var record = schemas.path("TroubleshootingRequest");
-        assertEquals(7, record.path("properties").size());
+        assertEquals(8, record.path("properties").size());
+        assertTrue(record.at("/properties/improvementAnalysis/$ref").asString().contains("ImprovementAnalysisResponse"));
         assertEquals(200, record.at("/properties/title/maxLength").asInt());
         assertEquals(5000, record.at("/properties/otherMemo/maxLength").asInt());
         assertTrue(record.path("required").toString().contains("improvementReason"));
@@ -166,6 +184,10 @@ class OpenApiTests extends AuthTestConfig {
         assertEquals(3, schemas.at("/ErrorDetailRequest/properties").size());
         assertEquals(4, schemas.at("/ImprovementAnalysisRequest/properties").size());
         assertEquals(2, schemas.at("/ImprovementAnalysisRequest/required").size());
-        assertEquals(6, schemas.at("/ImprovementAnalysisResponse/properties").size());
+        var analysis = schemas.at("/ImprovementAnalysisResponse/properties");
+        assertEquals(12, analysis.size());
+        assertTrue(analysis.has("analysisProof"));
+        assertTrue(analysis.has("inputSnapshot"));
+        assertTrue(analysis.has("analyzedAt"));
     }
 }

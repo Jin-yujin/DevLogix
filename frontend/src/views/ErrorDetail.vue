@@ -90,9 +90,8 @@ async function remove() {
   if (saving.value || analyzing.value) return
 
   const confirmed = window.confirm(
-    '이 에러 기록을 삭제하시겠습니까?\n' +
-    '연결된 AI 분석 이력, 트러블슈팅, 즐겨찾기도 모두 삭제됩니다.\n' +
-    '삭제한 데이터는 복구할 수 없습니다.'
+    '이 에러 기록을 휴지통으로 이동할까요?\n' +
+    '연결된 기록은 함께 숨겨지며, 영구 삭제 전에는 휴지통에서 복원할 수 있습니다.'
   )
 
   if (!confirmed) return
@@ -115,9 +114,9 @@ async function exportMarkdown() {
   exporting.value = true
   actionFailure.value = ''
   try {
-    const analyses = await listAnalyses(id)
-    await downloadRecordMarkdown('error', record.value, {
-      details: details.value,
+    const [current, analyses] = await Promise.all([getError(id), listAnalyses(id)])
+    await downloadRecordMarkdown('error', current, {
+      details: getErrorDetails(current),
       analysis: analyses[0] || null,
       author: auth.user?.nickname || '',
     })

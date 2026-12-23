@@ -247,7 +247,7 @@ class AiAnalysisTests extends AuthTestConfig {
     @Test
     void normalizesMissingSuggestedCodeAndPreservesReadableSolutionLines() throws Exception {
         String solution = "1. 첫 번째 단계입니다.\n2. 다음 파일을 확인합니다.";
-        for (String suggestedCode : new String[]{"null", "\"null\"", "\"\"", "\"   \""}) {
+        for (String suggestedCode : new String[]{"null", "\"null\"", "\" Undefined \"", "\"\"", "\"   \""}) {
             when(gmsClient.chat(anyString())).thenReturn("""
                     {"rootCause":"원인","explanation":"첫 문장\\n둘째 문장",
                      "solution":"1. 첫 번째 단계입니다.\\n2. 다음 파일을 확인합니다.",
@@ -262,8 +262,20 @@ class AiAnalysisTests extends AuthTestConfig {
         }
 
         assertEquals(0, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM ai_analyses WHERE error_record_id = ? AND suggested_code = 'null'",
+                "SELECT COUNT(*) FROM ai_analyses WHERE error_record_id = ? AND suggested_code IS NOT NULL",
                 Integer.class, errorId));
+    }
+
+    @Test
+    void normalizesLegacyRecommendationWhenReadingWithoutChangingTheStoredRow() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO ai_analyses(error_record_id,root_cause,explanation,solution,suggested_code)
+                VALUES (?,'원인','설명','해결',' undefined ')
+                """, errorId);
+        mockMvc.perform(get("/api/errors/{id}/analyses", errorId).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].suggestedCode").doesNotExist());
+        assertEquals(" undefined ", jdbcTemplate.queryForObject(
+                "SELECT suggested_code FROM ai_analyses WHERE error_record_id = ?", String.class, errorId));
     }
 
     @Test

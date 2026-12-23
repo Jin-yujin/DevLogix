@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS error_records (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME,
 
     CONSTRAINT fk_error_user
         FOREIGN KEY (user_id)
@@ -49,11 +50,55 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME,
 
     CONSTRAINT fk_troubleshooting_error
         FOREIGN KEY (error_record_id)
         REFERENCES error_records(id)
         ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS error_status_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    error_record_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    changed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (error_record_id) REFERENCES error_records(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS troubleshooting_improvement_analyses (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    troubleshooting_id BIGINT NOT NULL,
+    summary TEXT NOT NULL,
+    stability TEXT NOT NULL,
+    performance TEXT NOT NULL,
+    maintainability TEXT NOT NULL,
+    considerations TEXT NOT NULL,
+    suggested_effect TEXT NOT NULL,
+    model_name VARCHAR(100) NOT NULL,
+    analyzed_at DATETIME NOT NULL,
+    input_hash CHAR(64) NOT NULL,
+    input_snapshot TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (troubleshooting_id) REFERENCES troubleshootings(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS weekly_growth_reports (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    week_start DATE NOT NULL,
+    week_end DATE NOT NULL,
+    statistics_snapshot TEXT NOT NULL,
+    report_content TEXT NOT NULL,
+    evidence_snapshot TEXT NOT NULL,
+    evidence_hash CHAR(64) NOT NULL,
+    model_name VARCHAR(100),
+    generated_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT uq_growth_report_user_week UNIQUE (user_id, week_start),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS image_attachments (

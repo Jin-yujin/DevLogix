@@ -35,7 +35,12 @@ public enum ErrorCode {
     AI_SENSITIVE_INPUT(HttpStatus.BAD_REQUEST, "비밀번호나 API Key 등 민감정보를 제거해 주세요."),
     AI_CODE_REQUIRED(HttpStatus.BAD_REQUEST, "Before와 After 코드를 모두 입력해 주세요."),
     AI_CODE_UNCHANGED(HttpStatus.BAD_REQUEST, "Before와 After 코드가 동일해 분석할 변경 사항이 없습니다."),
+    AI_CODE_NOISE(HttpStatus.BAD_REQUEST, "Before와 After에 실제 코드나 설정, 명령어의 변경 내용을 입력해 주세요."),
+    AI_WHY_REQUIRED(HttpStatus.BAD_REQUEST, "AI 분석을 하려면 WHY에 변경을 선택한 이유를 구체적으로 입력해 주세요."),
+    AI_ANALYSIS_STALE(HttpStatus.CONFLICT, "분석 대상이 변경되었습니다. 다시 분석하거나 분석 없이 저장해 주세요."),
     AI_ANALYSIS_FAILED(HttpStatus.BAD_GATEWAY, "AI 분석에 실패했습니다."),
+    GROWTH_REPORT_CHANGED(HttpStatus.CONFLICT, "기록 또는 리포트가 변경되었습니다. 새로 조회한 뒤 다시 시도해 주세요."),
+    GROWTH_REPORT_IN_PROGRESS(HttpStatus.CONFLICT, "이 주의 성장 리포트를 생성 중입니다."),
     AI_ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 분석 결과를 찾을 수 없습니다.");
 
     private final HttpStatus status;

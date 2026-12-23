@@ -157,6 +157,8 @@ public interface ImageAttachmentMapper {
             WHERE i.id = #{imageId}
               AND i.user_id = #{userId}
               AND e.user_id = #{userId}
+              AND e.deleted_at IS NULL
+              AND (i.troubleshooting_id IS NULL OR t.deleted_at IS NULL)
             """)
     ImageContent findContentForUser(
             @Param("imageId") long imageId,

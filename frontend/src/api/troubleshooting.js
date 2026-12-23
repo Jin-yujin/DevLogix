@@ -21,9 +21,11 @@ function body({
   improvementReason,
   improvementEffect,
   otherMemo,
+  improvementAnalysis,
 }) {
   const result = { title, resolutionNote, originalCode, improvedCode, improvementReason, improvementEffect }
   if (otherMemo !== undefined) result.otherMemo = otherMemo
+  if (improvementAnalysis) result.improvementAnalysis = improvementAnalysis
   return result
 }
 

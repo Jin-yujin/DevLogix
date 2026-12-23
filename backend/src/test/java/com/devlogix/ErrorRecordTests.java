@@ -329,7 +329,7 @@ class ErrorRecordTests extends AuthTestConfig {
     }
 
     @Test
-    void ownershipFiltersAndCascade() throws Exception {
+    void ownershipFiltersAndCascadeAfterPermanentDeletion() throws Exception {
         String body = """
                 {"title":"timeout","language":"Java","errorMessage":"read failed","userId":-1}
                 """;
@@ -356,6 +356,16 @@ class ErrorRecordTests extends AuthTestConfig {
         jdbcTemplate.update("INSERT INTO ai_analyses(error_record_id, root_cause, explanation, solution) VALUES (?, 'a','b','c')", id);
         mockMvc.perform(delete(path).header("Authorization", token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        mockMvc.perform(get(path + "/analyses").header("Authorization", token))
+                .andExpect(status().isNotFound());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM troubleshootings WHERE error_record_id=?", Integer.class, id));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_analyses WHERE error_record_id=?", Integer.class, id));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM error_details WHERE error_record_id=?", Integer.class, id));
+        mockMvc.perform(delete("/api/trash/ERROR/" + id).header("Authorization", token))
+                .andExpect(status().isOk());
         org.junit.jupiter.api.Assertions.assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM troubleshootings WHERE error_record_id=?", Integer.class, id));
         org.junit.jupiter.api.Assertions.assertEquals(0, jdbcTemplate.queryForObject(

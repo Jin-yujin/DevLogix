@@ -122,8 +122,8 @@ async function copy(side) {
           aria-label="Before 코드"
           @scroll.passive="syncVertical(0)"
         >
-          <div v-for="(row, index) in rows" :key="index" class="diff-row">
-            <div class="diff-cell" :class="'diff-cell--' + cellStatus(row, 0)">
+          <div class="diff-lines">
+            <div v-for="(row, index) in rows" :key="index" class="diff-cell" :class="'diff-cell--' + cellStatus(row, 0)">
               <span class="diff-gutter">
                 <span class="diff-line-number">{{ cell(row, 0)?.lineNumber || '' }}</span>
                 <span class="diff-marker" aria-hidden="true">
@@ -142,8 +142,8 @@ async function copy(side) {
           aria-label="After 코드"
           @scroll.passive="syncVertical(1)"
         >
-          <div v-for="(row, index) in rows" :key="index" class="diff-row">
-            <div class="diff-cell" :class="'diff-cell--' + cellStatus(row, 1)">
+          <div class="diff-lines">
+            <div v-for="(row, index) in rows" :key="index" class="diff-cell" :class="'diff-cell--' + cellStatus(row, 1)">
               <span class="diff-gutter">
                 <span class="diff-line-number">{{ cell(row, 1)?.lineNumber || '' }}</span>
                 <span class="diff-marker" aria-hidden="true">
@@ -209,6 +209,8 @@ async function copy(side) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
+  column-gap: 1px;
+  background: var(--border);
 }
 
 .diff-headings {
@@ -220,10 +222,6 @@ async function copy(side) {
   min-height: 48px;
   padding: 6px 12px;
   background: var(--surface);
-}
-
-.diff-heading + .diff-heading {
-  border-left: 1px solid var(--border);
 }
 
 .diff-heading h3 {
@@ -250,16 +248,16 @@ async function copy(side) {
 
 .diff-pane {
   max-height: 560px;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
+  background: var(--bg);
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-.diff-pane + .diff-pane {
-  border-left: 1px solid var(--border);
-}
-
-.diff-row {
+.diff-lines {
   width: max-content;
   min-width: 100%;
 }
@@ -267,8 +265,7 @@ async function copy(side) {
 .diff-cell {
   display: flex;
   align-items: stretch;
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   min-height: 27px;
   padding: 3px 8px;
   border-bottom: 1px solid #ffffff0a;
@@ -334,9 +331,11 @@ async function copy(side) {
 
 .diff-code {
   display: block;
-  width: max-content;
-  min-width: max-content;
+  flex: none;
   white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  tab-size: 4;
   color: var(--text);
 }
 

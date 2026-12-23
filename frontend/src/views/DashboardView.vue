@@ -201,9 +201,10 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <RouterLink class="primary" to="/errors/new">
-        ＋ 에러 등록
-      </RouterLink>
+      <div class="ts-actions">
+        <RouterLink class="ts-btn" to="/growth-report">주간 성장 리포트</RouterLink>
+        <RouterLink class="primary" to="/errors/new">＋ 에러 등록</RouterLink>
+      </div>
     </div>
 
     <!-- 로딩 -->

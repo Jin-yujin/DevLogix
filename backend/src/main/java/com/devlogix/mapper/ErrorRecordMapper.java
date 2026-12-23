@@ -25,6 +25,7 @@ public interface ErrorRecordMapper {
         SELECT e.*
         FROM error_records e
         WHERE e.user_id = #{userId}
+          AND e.deleted_at IS NULL
 
         <if test="keyword != null and keyword != ''">
             AND (
@@ -74,6 +75,7 @@ public interface ErrorRecordMapper {
         FROM error_records
         WHERE id = #{id}
         AND user_id = #{userId}
+        AND deleted_at IS NULL
         """)
     ErrorRecord findById(
             @Param("id") Long id,
@@ -91,18 +93,22 @@ public interface ErrorRecordMapper {
             other_memo = #{otherMemo}
         WHERE id = #{id}
         AND user_id = #{userId}
+        AND deleted_at IS NULL
         """)
     int update(ErrorRecord errorRecord);
 
     // 5. 에러 삭제
-    @Delete("""
-        DELETE FROM error_records
+    @Update("""
+        UPDATE error_records
+        SET deleted_at = #{deletedAt}
         WHERE id = #{id}
         AND user_id = #{userId}
+        AND deleted_at IS NULL
         """)
-    int delete(
+    int softDelete(
             @Param("id") Long id,
-            @Param("userId") Long userId
+            @Param("userId") Long userId,
+            @Param("deletedAt") java.time.LocalDateTime deletedAt
     );
 
     // 6. 해결 상태 변경
@@ -111,10 +117,32 @@ public interface ErrorRecordMapper {
         SET status = #{status}
         WHERE id = #{id}
         AND user_id = #{userId}
+        AND deleted_at IS NULL
         """)
     int updateStatus(
             @Param("id") Long id,
             @Param("userId") Long userId,
             @Param("status") String status
+    );
+
+    @Select("""
+        SELECT status
+        FROM error_records
+        WHERE id = #{id} AND user_id = #{userId} AND deleted_at IS NULL
+        FOR UPDATE
+        """)
+    String findStatusForUpdate(@Param("id") Long id, @Param("userId") Long userId);
+
+    @Insert("""
+        INSERT INTO error_status_history (error_record_id, status, changed_at)
+        SELECT id, #{status}, #{changedAt}
+        FROM error_records
+        WHERE id = #{id} AND user_id = #{userId} AND deleted_at IS NULL
+        """)
+    int insertStatusHistory(
+            @Param("id") Long id,
+            @Param("userId") Long userId,
+            @Param("status") String status,
+            @Param("changedAt") java.time.LocalDateTime changedAt
     );
 }

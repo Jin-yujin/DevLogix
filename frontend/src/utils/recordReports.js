@@ -1,4 +1,6 @@
 import { getImageBlob } from '../api/attachments.js'
+import { improvementFields } from '../components/troubleshooting/improvementAnalysis.js'
+import { visibleSuggestedCode } from '../components/errors/analysisDisplay.js'
 
 const textEncoder = new TextEncoder()
 const imageExtensions = {
@@ -44,7 +46,7 @@ export function buildRecordReport(kind, record, { details = [], analysis = null,
           block('text', '근본 원인', analysis.rootCause),
           block('text', '상세 설명', analysis.explanation),
           block('text', '해결 방법', analysis.solution),
-          block('code', 'AI 추천 코드', analysis.suggestedCode, record.language),
+          block('code', 'AI 추천 코드', visibleSuggestedCode(analysis.suggestedCode), record.language),
         ].filter(Boolean),
       })
     }
@@ -67,6 +69,18 @@ export function buildRecordReport(kind, record, { details = [], analysis = null,
         block('text', '개선 효과', record.improvementEffect),
       ].filter(Boolean),
     })
+    const improvement = record.improvementAnalysis
+    if (improvement) {
+      sections.push({
+        title: '저장된 AI 개선 효과 분석',
+        blocks: [
+          block('text', '분석 일시', improvement.analyzedAt),
+          block('text', '사용 모델', improvement.modelName),
+          ...(improvement.stale ? [block('text', '분석 상태', '이전 시점의 분석 결과')] : []),
+          ...improvementFields.map(([key, label]) => block('text', label, improvement[key])),
+        ].filter(Boolean),
+      })
+    }
   }
 
   sections.push({
@@ -85,6 +99,94 @@ export function buildRecordReport(kind, record, { details = [], analysis = null,
       contentType: image.contentType || '',
     })),
   }
+}
+
+export const growthAnalysisFields = [
+  ['technicalProblems', '주요 기술 문제와 해결 경험'],
+  ['repeatedPatterns', '반복 문제 유형'],
+  ['learningFromWhy', 'WHY에서 얻은 학습'],
+  ['problemSolvingChanges', '문제 해결 접근 방식'],
+  ['skillGaps', '보완할 기술 영역'],
+  ['nextWeekGoals', '다음 주 학습 목표'],
+]
+
+export function growthStatValues(stats) {
+  return [
+    ['신규 에러', stats.newErrors, '건'],
+    ['해결 전환 에러', stats.solvedErrors, '건'],
+    ['현재 해결된 신규 에러', stats.solvedNewErrors, '건'],
+    ['현재 미해결 신규 에러', stats.unresolvedNewErrors, '건'],
+    ['신규 에러 해결률', Number(stats.newErrorResolutionRate).toFixed(1), '%'],
+    ['트러블슈팅', stats.troubleshootings, '건'],
+    ['WHY 기록', stats.whyEntries, '건'],
+    ['AI 에러 분석', stats.errorAiAnalyses, '건'],
+    ['AI 개선 효과 분석', stats.improvementAiAnalyses, '건'],
+  ]
+}
+
+export function growthWeekChanges(comparison) {
+  return [
+    ['신규 에러', comparison.errorChange],
+    ['해결 전환 에러', comparison.solvedChange],
+    ['트러블슈팅', comparison.troubleshootingChange],
+    ['WHY 기록', comparison.whyChange],
+  ].map(([label, value]) => [label, (value > 0 ? '+' : '') + value + '건'])
+}
+
+export function growthAnalysisWarning(report) {
+  if (report.analysisRestriction === 'SOURCE_DELETED')
+    return '삭제된 원본 기록의 내용을 안전하게 분리할 수 없어 이전 분석 본문과 추천 사유를 숨겼습니다.'
+  if (report.analysisRestriction === 'LEGACY_EVIDENCE')
+    return '이전에 생성한 분석은 변경된 원본과 삭제된 원본을 구분할 정보가 없어 본문과 추천 사유를 숨겼습니다.'
+  return report.stale ? '원본 기록이 변경되었습니다. 현재 통계와 저장된 분석의 기준 시점이 다릅니다.' : ''
+}
+
+export function buildGrowthReport(report) {
+  const stats = report.statistics
+  const analysis = report.analysisRestriction ? null : report.analysis
+  const warning = growthAnalysisWarning(report)
+  const metadata = [
+    ['기간', `${stats.weekStart} ~ ${stats.weekEnd}`],
+    ['기준 시간대', stats.timeZone],
+    ['분석 생성 일시', report.generatedAt],
+    ['사용 모델', report.modelName],
+  ].filter(([, value]) => present(value))
+  const stack = (items) => items.map(({ name, count }) => `${name} (${count}건)`).join('\n') || '기록 없음'
+  const sections = [
+    {
+      title: '주간 활동',
+      blocks: [
+        ...growthStatValues(stats).map(([label, value, suffix]) => block('text', label, value + suffix)),
+        block('text', '집계 기준', stats.definitions),
+      ],
+    },
+    {
+      title: '직전 주 대비',
+      blocks: [
+        ...growthWeekChanges(stats.comparison).map(([label, value]) => block('text', label, value)),
+        ...(!stats.comparison.hasActivity ? [block('text', '직전 주', '비교할 활동 기록이 없습니다.')] : []),
+      ],
+    },
+    {
+      title: '기술 스택',
+      blocks: [block('text', '언어', stack(stats.languages)), block('text', '프레임워크', stack(stats.frameworks))],
+    },
+  ]
+  const analysisBlocks = [block('warning', '분석 상태', warning)]
+  if (analysis) analysisBlocks.push(
+    block('text', '이번 주 활동 요약', analysis.activitySummary),
+    ...growthAnalysisFields.map(([key, label]) => block('text', label, analysis[key].join('\n'))),
+    block('text', '포트폴리오 추천 기록', analysis.portfolioCandidates
+      .map(({ title, reason }) => `${title} — ${reason}`).join('\n')),
+  )
+  if (report.analysisRestriction) analysisBlocks.push(
+    block('text', '현재 확인할 수 있는 추천 기록', (report.availableCandidates ?? [])
+      .map(({ title }) => title).join('\n')),
+  )
+  if (!analysis && !warning) analysisBlocks.push(block('text', '분석 상태',
+    report.insufficientData ? '분석에 필요한 기록이 부족합니다.' : '저장된 분석이 없습니다.'))
+  sections.push({ title: 'AI 성장 분석', blocks: analysisBlocks.filter(Boolean) })
+  return { kind: '성장 리포트', title: '주간 개발 성장 리포트', metadata, sections, images: [] }
 }
 
 function safeInline(value) {
@@ -271,10 +373,20 @@ export async function downloadRecordMarkdown(kind, record, options = {}) {
     ])], { type: 'application/zip' })
     : new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
   const extension = images.length ? 'zip' : 'md'
+  return downloadReportFile(content, `${filename}.${extension}`)
+}
+
+export function downloadGrowthMarkdown(data) {
+  const markdown = renderReportMarkdown(buildGrowthReport(data))
+  return downloadReportFile(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }),
+    `growth-report-${data.statistics.weekStart}.md`)
+}
+
+function downloadReportFile(content, filename) {
   const url = URL.createObjectURL(content)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `${filename}.${extension}`
+  anchor.download = filename
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   return anchor.download

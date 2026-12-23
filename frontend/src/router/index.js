@@ -18,6 +18,8 @@ import DashboardView from '../views/DashboardView.vue'
 import MyPageView from '../views/MyPageView.vue'
 import PasswordChangeView from '../views/PasswordChangeView.vue'
 import PrintReportView from '../views/PrintReportView.vue'
+import TrashView from '../views/TrashView.vue'
+import GrowthReportView from '../views/GrowthReportView.vue'
 
 import { pages } from './pages'
 
@@ -26,6 +28,7 @@ const pageComponents = {
   errors: ErrorList,
   troubleshootings: TroubleshootingList,
   favorites: TroubleshootingList,
+  'growth-report': GrowthReportView,
 }
 
 const router = createRouter({
@@ -73,6 +76,11 @@ const router = createRouter({
           path: 'mypage',
           component: MyPageView,
           meta: { title: '마이페이지' },
+        },
+        {
+          path: 'trash',
+          component: TrashView,
+          meta: { title: '휴지통' },
         },
         {
           path: 'password-change',

@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS error_records (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+
+    KEY idx_error_user_deleted_created (user_id, deleted_at, created_at),
+    KEY idx_error_deleted_at (deleted_at),
 
     CONSTRAINT fk_error_user
         FOREIGN KEY (user_id)
@@ -89,6 +93,10 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP,
+    deleted_at DATETIME NULL,
+
+    KEY idx_troubleshooting_deleted_created (deleted_at, created_at),
+    KEY idx_troubleshooting_parent_deleted (error_record_id, deleted_at),
 
     CONSTRAINT fk_troubleshooting_error
         FOREIGN KEY (error_record_id)
@@ -132,4 +140,68 @@ CREATE TABLE IF NOT EXISTS image_attachments (
         ),
     CONSTRAINT chk_image_attachment_size
         CHECK (size_bytes > 0 AND size_bytes <= 5242880)
+);
+
+-- 7. 에러 해결 상태 전이 이력. V4 적용 이전의 정확한 해결 시각은 복원할 수 없습니다.
+CREATE TABLE IF NOT EXISTS error_status_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    error_record_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    changed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    KEY idx_error_status_week (status, changed_at, error_record_id),
+    CONSTRAINT fk_error_status_history_record
+        FOREIGN KEY (error_record_id)
+        REFERENCES error_records(id)
+        ON DELETE CASCADE,
+    CONSTRAINT chk_error_status_history_status
+        CHECK (status IN ('SOLVED', 'UNSOLVED'))
+);
+
+-- 8. 저장된 트러블슈팅 AI 개선 효과 분석 스냅샷
+CREATE TABLE IF NOT EXISTS troubleshooting_improvement_analyses (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    troubleshooting_id BIGINT NOT NULL,
+    summary TEXT NOT NULL,
+    stability TEXT NOT NULL,
+    performance TEXT NOT NULL,
+    maintainability TEXT NOT NULL,
+    considerations TEXT NOT NULL,
+    suggested_effect TEXT NOT NULL,
+    model_name VARCHAR(100) NOT NULL,
+    analyzed_at DATETIME NOT NULL,
+    input_hash CHAR(64) NOT NULL,
+    input_snapshot LONGTEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    KEY idx_improvement_analysis_latest (troubleshooting_id, analyzed_at, id),
+    CONSTRAINT fk_improvement_analysis_troubleshooting
+        FOREIGN KEY (troubleshooting_id)
+        REFERENCES troubleshootings(id)
+        ON DELETE CASCADE
+);
+
+-- 9. 주간 AI 성장 리포트와 생성 당시 근거 스냅샷
+CREATE TABLE IF NOT EXISTS weekly_growth_reports (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    week_start DATE NOT NULL,
+    week_end DATE NOT NULL,
+    statistics_snapshot LONGTEXT NOT NULL,
+    report_content LONGTEXT NOT NULL,
+    evidence_snapshot LONGTEXT NOT NULL,
+    evidence_hash CHAR(64) NOT NULL,
+    model_name VARCHAR(100),
+    generated_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_growth_report_user_week UNIQUE (user_id, week_start),
+    KEY idx_growth_report_user_week (user_id, week_start),
+    CONSTRAINT fk_growth_report_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+    CONSTRAINT chk_growth_report_week CHECK (week_end >= week_start)
 );

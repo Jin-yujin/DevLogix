@@ -2,7 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.devlogix.troubleshooting.mapper.TroubleshootingMapper">
     <select id="ownsError" resultType="boolean">
-        SELECT EXISTS (SELECT 1 FROM error_records WHERE id = #{errorId} AND user_id = #{userId})
+        SELECT EXISTS (
+            SELECT 1 FROM error_records
+            WHERE id = #{errorId} AND user_id = #{userId} AND deleted_at IS NULL
+        )
     </select>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="item.id" keyColumn="id">
@@ -12,13 +15,15 @@
         SELECT id, #{body.title}, #{body.resolutionNote}, #{body.originalCode}, #{body.improvedCode},
                #{body.improvementReason}, #{body.improvementEffect}, #{body.otherMemo}
         FROM error_records
-        WHERE id = #{item.errorRecordId} AND user_id = #{userId}
+        WHERE id = #{item.errorRecordId} AND user_id = #{userId} AND deleted_at IS NULL
     </insert>
 
     <sql id="ownedJoin">
         FROM troubleshootings t
         JOIN error_records e ON e.id = t.error_record_id
         WHERE e.user_id = #{userId}
+          AND e.deleted_at IS NULL
+          AND t.deleted_at IS NULL
     </sql>
 
     <select id="list" resultType="com.devlogix.troubleshooting.domain.Troubleshooting">
@@ -39,7 +44,8 @@
 
     <sql id="ownedRow">
         WHERE id = #{id} AND error_record_id IN
-            (SELECT id FROM error_records WHERE user_id = #{userId})
+            (SELECT id FROM error_records WHERE user_id = #{userId} AND deleted_at IS NULL)
+          AND deleted_at IS NULL
     </sql>
 
     <update id="update">
@@ -56,8 +62,9 @@
         <include refid="ownedRow"/>
     </update>
 
-    <delete id="delete">
-        DELETE FROM troubleshootings
+    <update id="softDelete">
+        UPDATE troubleshootings
+        SET deleted_at = #{deletedAt}
         <include refid="ownedRow"/>
-    </delete>
+    </update>
 </mapper>

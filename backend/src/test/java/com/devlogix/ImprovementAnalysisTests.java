@@ -12,6 +12,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.UUID;
 
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -29,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ImprovementAnalysisTests extends AuthTestConfig {
     private static final String RESPONSE = """
             {
+              "hasEvidence":true,
               "summary":"입력 검증을 추가했습니다.",
               "stability":"잘못된 입력을 조기에 차단합니다.",
               "performance":"측정 자료가 없어 성능 효과는 판단할 수 없습니다.",
@@ -41,6 +43,7 @@ class ImprovementAnalysisTests extends AuthTestConfig {
     @Autowired MockMvc mvc;
     @Autowired JwtService jwt;
     @Autowired JdbcTemplate db;
+    @Autowired JsonMapper mapper;
     @MockitoBean GmsClient gmsClient;
 
     private Long ownErrorId;
@@ -129,6 +132,12 @@ class ImprovementAnalysisTests extends AuthTestConfig {
         for (String body : new String[]{
                 request("", "after()"),
                 request("same()", "same()"),
+                request("  same(); ", "same();"),
+                request("ㄱㄴㄷ", "ㅏㅓㅗ"),
+                request("asdfasdf", "qwerqwer"),
+                request("aaaa", "aaaaa"),
+                request("before()", "after()").replace("잘못된 입력을 사전에 처리합니다.", "ㄱㄱㄱ"),
+                request("before()", "after()").replace("잘못된 입력을 사전에 처리합니다.", "   "),
                 request("const api_key = 'private-value';", "after()")
         }) {
             mvc.perform(post(path(ownErrorId))
@@ -141,6 +150,22 @@ class ImprovementAnalysisTests extends AuthTestConfig {
         verify(gmsClient, never()).chat(anyString());
     }
 
+    @Test
+    void acceptsShortSqlSettingsCommandsAndPseudocodeWithoutMakingUpARecommendation() throws Exception {
+        when(gmsClient.chat(anyString())).thenReturn("""
+                {"hasEvidence":false,"suggestedEffect":"근거 없는 추천"}
+                """);
+        for (String[] change : new String[][]{
+                {"SELECT 0", "SELECT 1"}, {"enabled=false", "enabled=true"}, {"exit 1", "exit 0"}, {"x", "y"}
+        }) {
+            mvc.perform(post(path(ownErrorId)).header("Authorization", ownerToken)
+                            .contentType("application/json").content(request(change[0], change[1])))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.summary").value("실제 개선을 판단할 근거가 부족합니다."))
+                    .andExpect(jsonPath("$.data.suggestedEffect").value(""));
+        }
+        verify(gmsClient, times(4)).chat(anyString());
+    }
     @Test
     void mapsMissingKeyTimeoutAndInvalidJsonToGatewayError() throws Exception {
         when(gmsClient.chat(anyString()))
@@ -176,6 +201,58 @@ class ImprovementAnalysisTests extends AuthTestConfig {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.improvementReason").value("WHY"));
+    }
+
+    @Test
+    void savesRealPreviewAndKeepsItWhenInputsChange() throws Exception {
+        var input = mapper.readTree(request("before()", "after()")).deepCopy();
+        var result = mvc.perform(post(path(ownErrorId)).header("Authorization", ownerToken)
+                        .contentType("application/json").content(mapper.writeValueAsString(input)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.analysisProof").isString())
+                .andReturn();
+        var analysis = (tools.jackson.databind.node.ObjectNode) mapper.readTree(
+                result.getResponse().getContentAsByteArray()).path("data");
+        var payload = (tools.jackson.databind.node.ObjectNode) input;
+        payload.put("title", "수정 기록");
+        payload.put("improvementEffect", "직접 확인");
+        payload.set("improvementAnalysis", analysis);
+        String root = "/api/errors/" + ownErrorId + "/troubleshootings";
+
+        var changed = payload.deepCopy().put("improvedCode", "different()");
+        mvc.perform(post(root).header("Authorization", ownerToken).contentType("application/json")
+                        .content(mapper.writeValueAsString(changed)))
+                .andExpect(status().isConflict());
+        var forged = payload.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) forged.path("improvementAnalysis")).put("summary", "위조한 결과");
+        mvc.perform(post(root).header("Authorization", ownerToken).contentType("application/json")
+                        .content(mapper.writeValueAsString(forged)))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, count("SELECT COUNT(*) FROM troubleshootings WHERE error_record_id = ?", ownErrorId));
+
+        var created = mvc.perform(post(root).header("Authorization", ownerToken).contentType("application/json")
+                        .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.improvementAnalysis.stale").value(false))
+                .andExpect(jsonPath("$.data.improvementAnalysis.modelName").value("gpt-4o-mini"))
+                .andExpect(jsonPath("$.data.improvementAnalysis.analysisProof").doesNotExist())
+                .andExpect(jsonPath("$.data.improvementEffect").value("직접 확인"))
+                .andReturn();
+        long id = mapper.readTree(created.getResponse().getContentAsByteArray()).at("/data/id").asLong();
+        String detail = "/api/troubleshootings/" + id;
+        mvc.perform(get(detail).header("Authorization", otherToken)).andExpect(status().isNotFound());
+        mvc.perform(get(detail).header("Authorization", ownerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.improvementAnalysis.summary")
+                        .value("입력 검증을 추가했습니다."));
+
+        payload.remove("improvementAnalysis");
+        payload.put("improvementReason", "새로운 WHY");
+        mvc.perform(put(detail).header("Authorization", ownerToken).contentType("application/json")
+                        .content(mapper.writeValueAsString(payload)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.improvementAnalysis.stale").value(true))
+                .andExpect(jsonPath("$.data.improvementAnalysis.inputSnapshot.improvementReason")
+                        .value("잘못된 입력을 사전에 처리합니다."))
+                .andExpect(jsonPath("$.data.improvementReason").value("새로운 WHY"));
+        assertEquals(1, count("SELECT COUNT(*) FROM troubleshooting_improvement_analyses WHERE troubleshooting_id = ?", id));
+        verify(gmsClient, times(1)).chat(anyString());
     }
 
     private void insertUser(Long id) {

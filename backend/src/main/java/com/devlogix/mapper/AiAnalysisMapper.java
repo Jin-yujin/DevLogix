@@ -25,7 +25,7 @@ public interface AiAnalysisMapper {
             SELECT id, #{analysis.rootCause}, #{analysis.explanation}, #{analysis.solution},
                    #{analysis.suggestedCode}, #{analysis.modelName}
             FROM error_records
-            WHERE id = #{analysis.errorRecordId} AND user_id = #{userId}
+            WHERE id = #{analysis.errorRecordId} AND user_id = #{userId} AND deleted_at IS NULL
             """)
     @Options(useGeneratedKeys = true, keyProperty = "analysis.id", keyColumn = "id")
     int insert(@Param("analysis") AiAnalysis analysis, @Param("userId") Long userId);
@@ -39,6 +39,7 @@ public interface AiAnalysisMapper {
                 ON a.error_record_id = e.id
             WHERE a.id = #{id}
               AND e.user_id = #{userId}
+              AND e.deleted_at IS NULL
             """)
     AiAnalysis findById(
             @Param("id") Long id,
@@ -54,6 +55,7 @@ public interface AiAnalysisMapper {
                 ON a.error_record_id = e.id
             WHERE a.error_record_id = #{errorRecordId}
               AND e.user_id = #{userId}
+              AND e.deleted_at IS NULL
             ORDER BY a.created_at DESC, a.id DESC
             """)
     List<AiAnalysis> findAllByErrorRecordId(

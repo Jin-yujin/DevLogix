@@ -1,5 +1,5 @@
 export function visibleSuggestedCode(value) {
-  if (typeof value !== 'string' || !value.trim() || value.trim().toLowerCase() === 'null') {
+  if (typeof value !== 'string' || ['', 'null', 'undefined'].includes(value.trim().toLowerCase())) {
     return null
   }
   return value

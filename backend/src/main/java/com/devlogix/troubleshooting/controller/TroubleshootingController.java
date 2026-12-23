@@ -42,6 +42,8 @@ public class TroubleshootingController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
             ref = "#/components/responses/ERROR_RECORD_NOT_FOUND")
     @PostMapping("/errors/{errorId}/troubleshootings")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            ref = "#/components/responses/AI_ANALYSIS_STALE")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Troubleshooting> create(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
@@ -62,6 +64,8 @@ public class TroubleshootingController {
             ref = "#/components/responses/ERROR_RECORD_NOT_FOUND")
     @PostMapping(path = "/errors/{errorId}/troubleshootings/with-images",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            ref = "#/components/responses/AI_ANALYSIS_STALE")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Troubleshooting> createWithImages(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
@@ -141,6 +145,8 @@ public class TroubleshootingController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
             ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @PutMapping("/troubleshootings/{id}")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            ref = "#/components/responses/AI_ANALYSIS_STALE")
     public ApiResponse<Troubleshooting> update(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id,
@@ -159,6 +165,8 @@ public class TroubleshootingController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
             ref = "#/components/responses/TROUBLESHOOTING_NOT_FOUND")
     @PutMapping(path = "/troubleshootings/{id}/with-images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            ref = "#/components/responses/AI_ANALYSIS_STALE")
     public ApiResponse<Troubleshooting> updateWithImages(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id,
@@ -189,9 +197,9 @@ public class TroubleshootingController {
     }
 
     @Operation(summary = "트러블슈팅 삭제", operationId = "delete",
-            description = "본인 기록을 삭제합니다. 연결 에러의 상태는 변경하지 않습니다.")
+            description = "본인 기록을 7일 보관되는 휴지통으로 이동합니다. 연결 에러의 상태는 변경하지 않습니다.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
-            description = "트러블슈팅 삭제 성공", useReturnTypeSchema = true)
+            description = "휴지통 이동 성공", useReturnTypeSchema = true)
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
             ref = "#/components/responses/INVALID_INPUT")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
@@ -203,7 +211,7 @@ public class TroubleshootingController {
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
             @Parameter(description = "본인 트러블슈팅 ID (양의 정수)", example = "42") @PathVariable String id) {
         service.delete(user(jwt), positive(id));
-        return ApiResponse.success("트러블슈팅 삭제 성공");
+        return ApiResponse.success("휴지통으로 이동했습니다.");
     }
 
     private long user(Jwt jwt) {

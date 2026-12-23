@@ -149,9 +149,9 @@ public class ErrorRecordController {
     }
 
     @Operation(summary = "에러 삭제", operationId = "errorDelete",
-            description = "연결된 분석 이력과 트러블슈팅 및 즐겨찾기도 함께 삭제됩니다.")
+            description = "기록을 7일 보관되는 휴지통으로 이동합니다. 연결 데이터는 보존됩니다.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
-            description = "에러 삭제 성공", useReturnTypeSchema = true)
+            description = "휴지통 이동 성공", useReturnTypeSchema = true)
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
             ref = "#/components/responses/INVALID_INPUT")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
@@ -164,7 +164,7 @@ public class ErrorRecordController {
             @Parameter(description = "본인 에러 기록 ID (양의 정수)", example = "17") @PathVariable Long id) {
         Long userId = Long.valueOf(jwt.getSubject());
         service.delete(id, userId);
-        return ApiResponse.success("에러 삭제 성공");
+        return ApiResponse.success("휴지통으로 이동했습니다.");
     }
 
     @Operation(summary = "해결 상태 변경", operationId = "errorUpdateStatus",

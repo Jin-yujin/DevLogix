@@ -247,6 +247,14 @@
   overflow: auto;
   overflow-wrap: normal;
 }
+.ts-code textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  resize: vertical;
+}
 .ts-code pre {
   background: var(--bg);
   border-radius: 8px;
@@ -266,33 +274,10 @@
 .analysis-button {
   justify-self: start;
 }
-.improvement-effect > p,
-.improvement-preview p {
+.improvement-effect > p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.analysis-stale {
-  color: #fbbf24;
-}
-.improvement-preview {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-}
-.improvement-preview article {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.improvement-preview h3,
-.improvement-preview h4 {
-  margin: 0;
-  color: #c4b5fd;
 }
 @media (max-width: 1020px) {
   .ts-pair {
