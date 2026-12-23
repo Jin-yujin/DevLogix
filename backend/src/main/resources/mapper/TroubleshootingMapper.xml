@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.devlogix.troubleshooting.mapper.TroubleshootingMapper">
+    <select id="ownsError" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM error_records
+            WHERE id = #{errorId} AND user_id = #{userId} AND deleted_at IS NULL
+        )
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="item.id" keyColumn="id">
+        INSERT INTO troubleshootings
+            (error_record_id, title, resolution_note, original_code, improved_code,
+             improvement_reason, improvement_effect, other_memo)
+        SELECT id, #{body.title}, #{body.resolutionNote}, #{body.originalCode}, #{body.improvedCode},
+               #{body.improvementReason}, #{body.improvementEffect}, #{body.otherMemo}
+        FROM error_records
+        WHERE id = #{item.errorRecordId} AND user_id = #{userId} AND deleted_at IS NULL
+    </insert>
+
+    <sql id="ownedJoin">
+        FROM troubleshootings t
+        JOIN error_records e ON e.id = t.error_record_id
+        WHERE e.user_id = #{userId}
+          AND e.deleted_at IS NULL
+          AND t.deleted_at IS NULL
+    </sql>
+
+    <select id="list" resultType="com.devlogix.troubleshooting.domain.Troubleshooting">
+        SELECT t.id, t.error_record_id, e.title AS error_title, e.language, e.framework,
+               t.title, LEFT(t.improvement_reason, 180) AS improvement_reason,
+               t.is_favorite, t.created_at, t.updated_at
+        <include refid="ownedJoin"/>
+        <if test="errorId != null">AND t.error_record_id = #{errorId}</if>
+        <if test="favorites">AND t.is_favorite = TRUE</if>
+        ORDER BY t.created_at DESC, t.id DESC
+    </select>
+
+    <select id="find" resultType="com.devlogix.troubleshooting.domain.Troubleshooting">
+        SELECT t.*, e.title AS error_title, e.language, e.framework
+        <include refid="ownedJoin"/>
+        AND t.id = #{id}
+    </select>
+
+    <sql id="ownedRow">
+        WHERE id = #{id} AND error_record_id IN
+            (SELECT id FROM error_records WHERE user_id = #{userId} AND deleted_at IS NULL)
+          AND deleted_at IS NULL
+    </sql>
+
+    <update id="update">
+        UPDATE troubleshootings
+        SET title = #{body.title}, resolution_note = #{body.resolutionNote},
+            original_code = #{body.originalCode}, improved_code = #{body.improvedCode},
+            improvement_reason = #{body.improvementReason}, improvement_effect = #{body.improvementEffect},
+            other_memo = #{body.otherMemo}
+        <include refid="ownedRow"/>
+    </update>
+
+    <update id="favorite">
+        UPDATE troubleshootings SET is_favorite = #{state}
+        <include refid="ownedRow"/>
+    </update>
+
+    <update id="softDelete">
+        UPDATE troubleshootings
+        SET deleted_at = #{deletedAt}
+        <include refid="ownedRow"/>
+    </update>
+</mapper>
