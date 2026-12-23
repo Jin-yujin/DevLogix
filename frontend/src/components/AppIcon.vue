@@ -15,6 +15,12 @@ const paths = {
   logout: 'M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5',
   menu: 'M3 5h18M3 12h18M3 19h18',
   close: 'M5 5l14 14M19 5 5 19',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  growth: 'M3 3v18h18M6 15l4-4 4 2 6-7m-4 0h4v4',
+  warning: 'M12 3 2 21h20L12 3zm0 6v5m0 3h.01',
+  'chevron-left': 'm15 5-7 7 7 7',
+  'chevron-right': 'm9 5 7 7-7 7',
+  'chevron-up': 'm5 15 7-7 7 7',
 }
 </script>
 

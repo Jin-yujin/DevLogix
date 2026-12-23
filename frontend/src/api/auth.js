@@ -15,3 +15,13 @@ export async function getProfile() {
   if (!data?.data?.id) throw new Error('회원 정보를 확인할 수 없습니다.')
   return data.data
 }
+
+export async function updateNickname(nickname) {
+  const { data } = await api.put('/users/me', { nickname })
+  if (!data?.data?.id) throw new Error('회원 정보 변경 결과를 확인할 수 없습니다.')
+  return data.data
+}
+
+export async function changePassword({ currentPassword, newPassword, confirmation }) {
+  await api.post('/users/me/password', { currentPassword, newPassword, confirmation })
+}

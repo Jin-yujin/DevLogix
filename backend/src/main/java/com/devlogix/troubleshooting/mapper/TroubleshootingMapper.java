@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 @Mapper
 public interface TroubleshootingMapper {
@@ -25,5 +26,8 @@ public interface TroubleshootingMapper {
 
     int favorite(@Param("userId") long userId, @Param("id") long id, @Param("state") boolean state);
 
-    int delete(@Param("userId") long userId, @Param("id") long id);
+    int softDelete(
+            @Param("userId") long userId,
+            @Param("id") long id,
+            @Param("deletedAt") LocalDateTime deletedAt);
 }

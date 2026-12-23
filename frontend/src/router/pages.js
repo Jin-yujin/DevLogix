@@ -27,4 +27,10 @@ export const pages = [
     icon: 'star',
     description: '다시 보고 싶은 해결 기록을 모아볼 수 있도록 준비하고 있습니다.',
   },
+  {
+    path: 'growth-report',
+    label: 'Growth Report',
+    title: '주간 성장 리포트',
+    icon: 'growth',
+  },
 ]

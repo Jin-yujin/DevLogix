@@ -17,6 +17,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -200,11 +201,95 @@ class AiAnalysisTests extends AuthTestConfig {
 
     @Test
     void rejectsSensitiveInputBeforeSending() throws Exception {
-        jdbcTemplate.update("UPDATE error_records SET code_snippet = ? WHERE id = ?",
-                "{\"api_key\":\"\"}", errorId);
+        jdbcTemplate.update("""
+                INSERT INTO error_details
+                    (error_record_id, file_path, error_message, code_snippet, sort_order)
+                VALUES (?, ?, ?, ?, ?)
+                """, errorId, "src/auth.js", "auth error", "{\"api_key\":\"\"}", 0);
         mockMvc.perform(post("/api/errors/{id}/analyze", errorId).header("Authorization", token))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         verify(gmsClient, never()).chat(anyString());
+    }
+
+    @Test
+    void includesAllDetailsInStableOrder() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO error_details
+                    (error_record_id, file_path, error_message, code_snippet, sort_order)
+                VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)
+                """,
+                errorId, "src/first.js", "first file failure", "firstCall()", 0,
+                errorId, "src/second.js", "second file failure", "readResult()", 1,
+                errorId, "src/third.js", "third file failure", "renderResult()", 2);
+
+        mockMvc.perform(post("/api/errors/{id}/analyze", errorId).header("Authorization", token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.rootCause").value("객체가 null입니다."));
+
+        var prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(gmsClient).chat(prompt.capture());
+        String value = prompt.getValue();
+        assertTrue(value.indexOf("src/first.js") < value.indexOf("src/second.js"));
+        assertTrue(value.indexOf("src/second.js") < value.indexOf("src/third.js"));
+        assertTrue(value.contains("first file failure"));
+        assertTrue(value.contains("second file failure"));
+        assertTrue(value.contains("third file failure"));
+        assertTrue(value.contains("firstCall()"));
+        assertTrue(value.contains("readResult()"));
+        assertTrue(value.contains("renderResult()"));
+        assertTrue(value.contains("근본 원인과"));
+        assertTrue(value.contains("파일 사이의 데이터 흐름"));
+        assertTrue(value.contains("수정이 필요한 파일의 경로와 수정 방향"));
+        assertTrue(value.contains("각 단계는 줄을 바꾸어 구분"));
+        assertTrue(value.contains("API 응답 구조"));
+    }
+
+    @Test
+    void normalizesMissingSuggestedCodeAndPreservesReadableSolutionLines() throws Exception {
+        String solution = "1. 첫 번째 단계입니다.\n2. 다음 파일을 확인합니다.";
+        for (String suggestedCode : new String[]{"null", "\"null\"", "\" Undefined \"", "\"\"", "\"   \""}) {
+            when(gmsClient.chat(anyString())).thenReturn("""
+                    {"rootCause":"원인","explanation":"첫 문장\\n둘째 문장",
+                     "solution":"1. 첫 번째 단계입니다.\\n2. 다음 파일을 확인합니다.",
+                     "suggestedCode":%s}
+                    """.formatted(suggestedCode));
+
+            mockMvc.perform(post("/api/errors/{id}/analyze", errorId)
+                            .header("Authorization", token))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.suggestedCode").doesNotExist())
+                    .andExpect(jsonPath("$.data.solution").value(solution));
+        }
+
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_analyses WHERE error_record_id = ? AND suggested_code IS NOT NULL",
+                Integer.class, errorId));
+    }
+
+    @Test
+    void normalizesLegacyRecommendationWhenReadingWithoutChangingTheStoredRow() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO ai_analyses(error_record_id,root_cause,explanation,solution,suggested_code)
+                VALUES (?,'원인','설명','해결',' undefined ')
+                """, errorId);
+        mockMvc.perform(get("/api/errors/{id}/analyses", errorId).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].suggestedCode").doesNotExist());
+        assertEquals(" undefined ", jdbcTemplate.queryForObject(
+                "SELECT suggested_code FROM ai_analyses WHERE error_record_id = ?", String.class, errorId));
+    }
+
+    @Test
+    void keepsNullKeywordInsideSuggestedSourceCode() throws Exception {
+        String source = "const value = null;\nreturn value;";
+        when(gmsClient.chat(anyString())).thenReturn("""
+                {"rootCause":"원인","explanation":"설명","solution":"1. 확인합니다.",
+                 "suggestedCode":"const value = null;\\nreturn value;"}
+                """);
+
+        mockMvc.perform(post("/api/errors/{id}/analyze", errorId)
+                        .header("Authorization", token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.suggestedCode").value(source));
     }
 
     @Test

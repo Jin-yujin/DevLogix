@@ -5,6 +5,7 @@ import api, { configureAuth } from '../src/api/axios.js'
 import {
   createRecord,
   updateRecord,
+  analyzeImprovement,
   listRecords,
   recordsForError,
   getRecord,
@@ -14,6 +15,7 @@ import {
   validId,
 } from '../src/api/troubleshooting.js'
 import { validateRecord, filterRecords } from '../src/components/troubleshooting/fields.js'
+import { updateErrorStatus } from '../src/api/errors.js'
 
 const token = randomUUID()
 configureAuth(
@@ -27,10 +29,13 @@ const form = {
   improvedCode: '  new()',
   improvementReason: '충돌 방지',
   improvementEffect: '안정성',
+  otherMemo: '',
 }
 let response
 let sent
+let requestedTimeout
 api.defaults.adapter = async (config) => {
+  requestedTimeout = config.timeout
   sent = { url: config.url, method: config.method, data: config.data && JSON.parse(config.data) }
   assert.equal(config.headers.get('Authorization'), 'Bearer ' + token)
   if (response instanceof Error) throw response
@@ -42,6 +47,7 @@ test('제목, WHY, 본문 바이트와 ID 검증', () => {
   assert.ok(validateRecord({ ...form, title: '   ' }).title)
   assert.ok(validateRecord({ ...form, improvementReason: '\n' }).improvementReason)
   assert.ok(validateRecord({ ...form, title: '가'.repeat(201) }).title)
+  assert.ok(validateRecord({ ...form, otherMemo: '😀'.repeat(5001) }).otherMemo)
   assert.deepEqual(
     validateRecord({ ...form, title: '😀'.repeat(200), improvedCode: '가'.repeat(21845) }),
     {},
@@ -57,6 +63,68 @@ test('등록과 수정에는 편집 필드만 전송', async () => {
   assert.deepEqual(sent, { method: 'post', url: '/errors/7/troubleshootings', data: form })
   await updateRecord(8, data)
   assert.deepEqual(sent, { method: 'put', url: '/troubleshootings/8', data: form })
+})
+
+test('이미지 첨부 변경은 multipart 계약을 사용하고 이미지가 없으면 JSON 호환 경로를 유지', async () => {
+  const previous = api.defaults.adapter
+  let request
+  api.defaults.adapter = async (config) => {
+    request = config
+    return { config, status: 200, data: { success: true, data: { id: 9 } } }
+  }
+
+  try {
+    const image = new File([new Uint8Array([1, 2])], 'result.webp', { type: 'image/webp' })
+    await createRecord(7, form, [image])
+    assert.equal(request.url, '/errors/7/troubleshootings/with-images')
+    assert.ok(request.data instanceof FormData)
+    assert.equal(request.data.getAll('images').length, 1)
+
+    await updateRecord(9, form, { keepImageIds: [], newImages: [] })
+    assert.equal(request.url, '/troubleshootings/9/with-images')
+    assert.deepEqual(JSON.parse(await request.data.get('keepImageIds').text()), [])
+
+    const improvementAnalysis = { summary: '요약', analysisProof: 'test-proof', inputSnapshot: { errorId: 7 } }
+    await updateRecord(9, { ...form, improvementAnalysis }, { keepImageIds: [], newImages: [] })
+    assert.deepEqual(JSON.parse(await request.data.get('request').text()), { ...form, improvementAnalysis })
+
+    await createRecord(7, { ...form, improvementAnalysis })
+    assert.deepEqual(JSON.parse(request.data), { ...form, improvementAnalysis })
+
+    await createRecord(7, form)
+    assert.equal(request.url, '/errors/7/troubleshootings')
+    assert.deepEqual(JSON.parse(request.data), form)
+  } finally {
+    api.defaults.adapter = previous
+  }
+})
+
+test('개선 효과 분석은 입력만 전송하고 별도 타임아웃을 사용', async () => {
+  response = { summary: '변경을 요약했습니다.' }
+  await analyzeImprovement(7, {
+    ...form,
+    errorId: 99,
+    title: '제목은 분석 입력에 포함하지 않음',
+  })
+  assert.equal(sent.url, '/errors/7/troubleshootings/improvement-analysis')
+  assert.equal(sent.method, 'post')
+  assert.deepEqual(sent.data, {
+    originalCode: form.originalCode,
+    improvedCode: form.improvedCode,
+    resolutionNote: form.resolutionNote,
+    improvementReason: form.improvementReason,
+  })
+  assert.equal(requestedTimeout, 80000)
+})
+
+test('관련 에러 해결 상태 변경은 기존 상태 API를 재사용', async () => {
+  response = { status: 'SOLVED' }
+  assert.deepEqual(await updateErrorStatus(7, 'SOLVED'), response)
+  assert.deepEqual(sent, {
+    url: '/errors/7/status',
+    method: 'patch',
+    data: { status: 'SOLVED' },
+  })
 })
 
 test('목록, 상세, 에러 연결 및 삭제 경로', async () => {
@@ -151,5 +219,18 @@ test('코드 비교는 HTML을 텍스트로 렌더링하고 들여쓰기를 보�
   )
   assert.ok(html.includes('  &lt;b&gt;old&lt;/b&gt;'))
   assert.ok(!html.includes('<b>new</b>'))
-  assert.equal(html.match(/class="changed"/g)?.length, 2)
+  assert.ok(html.includes('aria-label="Before 코드"'))
+  assert.ok(html.includes('aria-label="After 코드"'))
+  assert.equal(html.match(/diff-cell--changed/g)?.length, 2)
+  for (const [before, after] of [
+    ['B'.repeat(450), 'after()'],
+    ['before()', 'A'.repeat(450)],
+    ['B'.repeat(450), 'A'.repeat(450)],
+  ]) {
+    const comparison = await renderToString(createSSRApp(Comparison, { before, after }))
+    assert.equal(comparison.match(/class="diff-pane"/g)?.length, 2)
+    assert.equal(comparison.match(/class="diff-lines"/g)?.length, 2)
+    assert.ok(comparison.includes(before))
+    assert.ok(comparison.includes(after))
+  }
 })

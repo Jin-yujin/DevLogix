@@ -1,26 +1,34 @@
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getError,
   deleteError,
   updateErrorStatus,
+  listAnalyses,
 } from '../api/errors.js'
 import { recordsForError } from '../api/troubleshooting.js'
 import AiAnalysisPanel from '../components/errors/AiAnalysisPanel.vue'
+import { getErrorDetails } from '../components/errors/errorDetails.js'
+import ImageAttachments from '../components/ImageAttachments.vue'
+import { downloadRecordMarkdown } from '../utils/recordReports.js'
+import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const id = route.params.id
 
 const record = ref(null)
+const details = computed(() => getErrorDetails(record.value))
 const solutions = ref([])
 
 const loading = ref(false)
 const solutionsLoading = ref(false)
 const saving = ref(false)
 const analyzing = ref(false)
+const exporting = ref(false)
 
 const failure = ref('')
 const actionFailure = ref('')
@@ -82,9 +90,8 @@ async function remove() {
   if (saving.value || analyzing.value) return
 
   const confirmed = window.confirm(
-    '이 에러 기록을 삭제하시겠습니까?\n' +
-    '연결된 AI 분석 이력, 트러블슈팅, 즐겨찾기도 모두 삭제됩니다.\n' +
-    '삭제한 데이터는 복구할 수 없습니다.'
+    '이 에러 기록을 휴지통으로 이동할까요?\n' +
+    '연결된 기록은 함께 숨겨지며, 영구 삭제 전에는 휴지통에서 복원할 수 있습니다.'
   )
 
   if (!confirmed) return
@@ -99,6 +106,24 @@ async function remove() {
     actionFailure.value = error.message
   } finally {
     saving.value = false
+  }
+}
+
+async function exportMarkdown() {
+  if (!record.value || exporting.value) return
+  exporting.value = true
+  actionFailure.value = ''
+  try {
+    const [current, analyses] = await Promise.all([getError(id), listAnalyses(id)])
+    await downloadRecordMarkdown('error', current, {
+      details: getErrorDetails(current),
+      analysis: analyses[0] || null,
+      author: auth.user?.nickname || '',
+    })
+  } catch (error) {
+    actionFailure.value = error.message
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -193,6 +218,17 @@ onMounted(load)
           >
             삭제
           </button>
+          <button class="ts-btn" :disabled="exporting" @click="exportMarkdown">
+            {{ exporting ? 'Markdown 생성 중…' : 'Markdown 내보내기' }}
+          </button>
+          <a
+            class="ts-btn"
+            :href="router.resolve('/reports/error/' + record.id).href"
+            target="_blank"
+            rel="noopener"
+          >
+            PDF 보고서 (인쇄 / PDF 저장)
+          </a>
         </div>
 
         <p v-if="actionFailure" role="alert">
@@ -201,23 +237,34 @@ onMounted(load)
 
       </div>
 
-      <!-- 에러 메시지 -->
-      <div class="ts-panel">
-        <h3>에러 메시지</h3>
+      <section class="ts-panel ts-fields">
+        <h3>에러 상세 정보 ({{ details.length }})</h3>
+        <article
+          v-for="(detail, index) in details"
+          :key="detail.id ?? index"
+          class="error-detail-card"
+        >
+          <div class="ts-row">
+            <h4>Error #{{ index + 1 }}</h4>
+            <span class="ts-tag">{{ detail.filePath || '파일 경로 미지정' }}</span>
+          </div>
+          <h4>에러 메시지</h4>
+          <pre class="error-message">{{ detail.errorMessage }}</pre>
+          <h4>관련 코드</h4>
+          <pre v-if="detail.codeSnippet" class="code-block">{{ detail.codeSnippet }}</pre>
+          <p v-else class="ts-text muted">등록된 코드가 없습니다.</p>
+        </article>
+      </section>
 
-        <pre class="error-message">{{ record.errorMessage }}</pre>
-      </div>
+      <section v-if="record.images?.length" class="ts-panel ts-fields">
+        <h3>첨부 이미지</h3>
+        <ImageAttachments :existing-images="record.images" readonly />
+      </section>
 
-      <!-- 에러 발생 코드 -->
-      <div class="ts-panel">
-        <h3>관련 코드</h3>
-
-        <pre v-if="record.codeSnippet" class="code-block">{{ record.codeSnippet }}</pre>
-
-        <p v-else class="ts-text muted">
-          등록된 코드가 없습니다.
-        </p>
-      </div>
+      <section v-if="record.otherMemo?.trim()" class="ts-panel ts-fields">
+        <h3>기타 메모</h3>
+        <p class="ts-text">{{ record.otherMemo }}</p>
+      </section>
 
       <!-- AI 분석 영역 -->
       <AiAnalysisPanel
@@ -328,6 +375,28 @@ onMounted(load)
 
 .muted {
   color: var(--muted);
+}
+
+.error-detail-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #11182780;
+}
+
+.error-detail-card h4 {
+  color: #c4b5fd;
+}
+
+.error-detail-card .ts-tag,
+.error-detail-card pre {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .solution-link {

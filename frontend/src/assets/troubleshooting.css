@@ -162,6 +162,16 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+.ts label.solve-related-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ts label.solve-related-error input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--primary);
+}
 .ts input,
 .ts textarea,
 .ts select {
@@ -237,6 +247,14 @@
   overflow: auto;
   overflow-wrap: normal;
 }
+.ts-code textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  resize: vertical;
+}
 .ts-code pre {
   background: var(--bg);
   border-radius: 8px;
@@ -249,6 +267,17 @@
 }
 .ts-code p {
   margin-top: 16px;
+}
+.improvement-effect > label {
+  margin-bottom: 4px;
+}
+.analysis-button {
+  justify-self: start;
+}
+.improvement-effect > p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 1020px) {
   .ts-pair {

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @Slf4j
 @RestControllerAdvice
@@ -89,6 +90,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(405)
                 .body(ApiResponse.fail("지원하지 않는 요청 방식입니다."));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        return ResponseEntity.badRequest().body(ApiResponse.fail("이미지 한 장은 5MB까지 업로드할 수 있습니다."));
     }
 
     // 예상하지 못한 서버 오류
