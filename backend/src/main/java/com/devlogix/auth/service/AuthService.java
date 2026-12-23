@@ -31,7 +31,7 @@ public class AuthService {
 
         String hash = passwordEncoder.encode(request.password());
         try {
-            userMapper.insert(new User(null, request.email(), hash, request.nickname().strip()));
+            userMapper.insert(new User(null, request.email(), hash, request.nickname().strip(), 0L));
         } catch (DuplicateKeyException e) {
             // 동시 가입 요청은 DB의 UNIQUE 제약으로 최종 확인한다.
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
@@ -44,7 +44,7 @@ public class AuthService {
                 .filter(candidate -> passwordEncoder.matches(request.password(), candidate.getPassword()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
 
-        return new LoginResponse(jwtService.issue(user.getId()));
+        return new LoginResponse(jwtService.issue(user.getId(), user.getTokenVersion()));
     }
 
     private void validatePasswordLength(String password) {

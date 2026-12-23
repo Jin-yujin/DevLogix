@@ -8,6 +8,11 @@ spring:
     username: devlogix_user
     password: ${DB_PASSWORD}
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 26MB
+
 mybatis:
   mapper-locations: classpath:/mapper/**/*.xml
   configuration:

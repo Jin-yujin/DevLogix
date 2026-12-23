@@ -6,13 +6,19 @@ import { dateText } from '../components/troubleshooting/fields'
 import FavoriteButton from '../components/troubleshooting/FavoriteButton.vue'
 import CodeComparison from '../components/troubleshooting/CodeComparison.vue'
 import AppIcon from '../components/AppIcon.vue'
+import ImageAttachments from '../components/ImageAttachments.vue'
+import { downloadRecordMarkdown } from '../utils/recordReports.js'
+import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
 const id = useRoute().params.id
 const record = ref(null)
 const failure = ref('')
 const deleting = ref(false)
 const updating = ref(false)
+const exporting = ref(false)
+const exportFailure = ref('')
 async function load() {
   failure.value = ''
   try {
@@ -40,6 +46,21 @@ async function remove() {
     deleting.value = false
   }
 }
+
+async function exportMarkdown() {
+  if (!record.value || exporting.value) return
+  exporting.value = true
+  exportFailure.value = ''
+  try {
+    await downloadRecordMarkdown('troubleshooting', record.value, {
+      author: auth.user?.nickname || '',
+    })
+  } catch (error) {
+    exportFailure.value = error.message
+  } finally {
+    exporting.value = false
+  }
+}
 </script>
 
 <template>
@@ -54,6 +75,17 @@ async function remove() {
         <h2>{{ record.title }}</h2>
         <div class="ts-actions">
           <FavoriteButton :record="record" :disabled="deleting" @busy="updating = $event" />
+          <button class="ts-btn" :disabled="exporting" @click="exportMarkdown">
+            {{ exporting ? 'Markdown 생성 중…' : 'Markdown 내보내기' }}
+          </button>
+          <a
+            class="ts-btn"
+            :href="router.resolve('/reports/troubleshooting/' + record.id).href"
+            target="_blank"
+            rel="noopener"
+          >
+            PDF 보고서 (인쇄 / PDF 저장)
+          </a>
           <button
             class="ts-btn"
             :disabled="deleting || updating"
@@ -66,6 +98,7 @@ async function remove() {
           </button>
         </div>
       </div>
+      <p v-if="exportFailure" role="alert">{{ exportFailure }}</p>
       <div class="ts-meta">
         <span class="ts-tag">{{ record.language }}</span
         >{{ record.framework }} · 관련 에러 {{ record.errorTitle }}
@@ -75,6 +108,10 @@ async function remove() {
         <h3>문제 해결 과정</h3>
         <p class="ts-text">{{ record.resolutionNote || '등록된 해결 과정이 없습니다.' }}</p>
       </section>
+      <section v-if="record.images?.length" class="ts-panel">
+        <h3>첨부 이미지</h3>
+        <ImageAttachments :existing-images="record.images" readonly />
+      </section>
       <CodeComparison :before="record.originalCode" :after="record.improvedCode" />
       <section class="ts-panel ts-why">
         <h3><AppIcon name="why" /> WHY · 왜 이렇게 개선했나요?</h3>
@@ -83,6 +120,10 @@ async function remove() {
       <section class="ts-panel">
         <h3>개선 효과</h3>
         <p class="ts-text">{{ record.improvementEffect || '등록된 개선 효과가 없습니다.' }}</p>
+      </section>
+      <section v-if="record.otherMemo?.trim()" class="ts-panel">
+        <h3>기타 메모</h3>
+        <p class="ts-text">{{ record.otherMemo }}</p>
       </section>
     </template>
   </section>

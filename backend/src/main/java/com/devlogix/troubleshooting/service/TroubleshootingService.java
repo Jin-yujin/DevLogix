@@ -1,5 +1,6 @@
 package com.devlogix.troubleshooting.service;
 
+import com.devlogix.attachment.service.ImageAttachmentService;
 import com.devlogix.common.exception.BusinessException;
 import com.devlogix.common.exception.ErrorCode;
 import com.devlogix.troubleshooting.domain.Troubleshooting;
@@ -8,6 +9,7 @@ import com.devlogix.troubleshooting.mapper.TroubleshootingMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -17,14 +19,26 @@ import java.util.List;
 public class TroubleshootingService {
 
     private final TroubleshootingMapper mapper;
+    private final ImageAttachmentService imageAttachmentService;
 
     @Transactional
     public Troubleshooting create(long userId, long errorId, TroubleshootingRequest body) {
+        return create(userId, errorId, body, null);
+    }
+
+    @Transactional
+    public Troubleshooting create(
+            long userId,
+            long errorId,
+            TroubleshootingRequest body,
+            List<MultipartFile> images
+    ) {
         Troubleshooting item = new Troubleshooting();
         item.setErrorRecordId(errorId);
         if (mapper.insert(userId, item, body) == 0) {
             throw new BusinessException(ErrorCode.ERROR_RECORD_NOT_FOUND);
         }
+        imageAttachmentService.replaceForTroubleshooting(userId, item.getId(), List.of(), images);
         return get(userId, item.getId());
     }
 
@@ -32,17 +46,36 @@ public class TroubleshootingService {
         if (errorId != null && !mapper.ownsError(userId, errorId)) {
             throw new BusinessException(ErrorCode.ERROR_RECORD_NOT_FOUND);
         }
-        return mapper.list(userId, errorId, favorites);
+        List<Troubleshooting> records = mapper.list(userId, errorId, favorites);
+        attachImages(userId, records);
+        return records;
     }
 
     public Troubleshooting get(long userId, long id) {
-        return mapper.find(userId, id)
+        Troubleshooting record = mapper.find(userId, id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.TROUBLESHOOTING_NOT_FOUND));
+        record.setImages(imageAttachmentService.listForTroubleshootings(userId, List.of(id)));
+        return record;
     }
 
     @Transactional
     public Troubleshooting update(long userId, long id, TroubleshootingRequest body) {
         mapper.update(userId, id, body);
+        return get(userId, id);
+    }
+
+    @Transactional
+    public Troubleshooting updateWithImages(
+            long userId,
+            long id,
+            TroubleshootingRequest body,
+            List<Long> keepImageIds,
+            List<MultipartFile> images
+    ) {
+        if (mapper.update(userId, id, body) == 0 && mapper.find(userId, id).isEmpty()) {
+            throw new BusinessException(ErrorCode.TROUBLESHOOTING_NOT_FOUND);
+        }
+        imageAttachmentService.replaceForTroubleshooting(userId, id, keepImageIds, images);
         return get(userId, id);
     }
 
@@ -58,5 +91,16 @@ public class TroubleshootingService {
         if (mapper.delete(userId, id) == 0) {
             throw new BusinessException(ErrorCode.TROUBLESHOOTING_NOT_FOUND);
         }
+    }
+
+    private void attachImages(long userId, List<Troubleshooting> records) {
+        if (records.isEmpty()) return;
+        var imageGroups = imageAttachmentService.listForTroubleshootings(
+                        userId,
+                        records.stream().map(Troubleshooting::getId).toList())
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(image -> image.troubleshootingId));
+        records.forEach(record ->
+                record.setImages(imageGroups.getOrDefault(record.getId(), List.of())));
     }
 }

@@ -70,6 +70,59 @@
 .workspace footer button {
   margin-left: auto;
 }
+.profile-menu-container {
+  position: relative;
+  width: 100%;
+}
+.workspace footer .profile-toggle {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+}
+.profile-toggle strong {
+  flex: 1;
+}
+.profile-caret {
+  color: var(--muted);
+}
+.profile-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 4;
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px #0006;
+}
+.profile-menu a,
+.profile-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-menu a:hover,
+.profile-menu button:hover {
+  color: #c9b5ff;
+  background: #8b5cf626;
+}
 .avatar {
   width: 36px;
   height: 36px;

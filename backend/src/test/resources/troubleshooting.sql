@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS error_records (
     framework VARCHAR(100),
     error_message TEXT NOT NULL,
     code_snippet TEXT,
+    other_memo TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'UNSOLVED',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
     improved_code TEXT,
     improvement_reason TEXT NOT NULL,
     improvement_effect TEXT,
+    other_memo TEXT,
     is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -52,4 +54,26 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
         FOREIGN KEY (error_record_id)
         REFERENCES error_records(id)
         ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS image_attachments (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    error_record_id BIGINT,
+    troubleshooting_id BIGINT,
+    file_name VARCHAR(255) NOT NULL,
+    content_type VARCHAR(20) NOT NULL,
+    size_bytes INT NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    image_data BLOB NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_image_attachment_target
+        CHECK ((error_record_id IS NOT NULL AND troubleshooting_id IS NULL)
+            OR (error_record_id IS NULL AND troubleshooting_id IS NOT NULL)),
+    CONSTRAINT fk_image_attachment_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_image_attachment_error
+        FOREIGN KEY (error_record_id) REFERENCES error_records(id) ON DELETE CASCADE,
+    CONSTRAINT fk_image_attachment_troubleshooting
+        FOREIGN KEY (troubleshooting_id) REFERENCES troubleshootings(id) ON DELETE CASCADE
 );

@@ -79,7 +79,7 @@ class DashboardTests extends AuthTestConfig {
                 error1, "src/one.js", "detail one", 0,
                 error1, "src/two.js", "detail two", 1);
 
-        createError(
+        Long error3 = createError(
                 userId, "Error 3", "Python",
                 "SOLVED", today.minusDays(40));
 
@@ -89,7 +89,11 @@ class DashboardTests extends AuthTestConfig {
 
         createTroubleshooting(error1, true);
         createTroubleshooting(error2, false);
+        createTroubleshooting(error1, false);
         createTroubleshooting(otherError, true);
+        createAiAnalysis(error1);
+        createAiAnalysis(error1);
+        createAiAnalysis(error3);
 
         mockMvc.perform(get("/api/dashboard")
                         .header("Authorization", token)
@@ -97,22 +101,51 @@ class DashboardTests extends AuthTestConfig {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.totalErrors").value(3))
-                .andExpect(jsonPath("$.data.totalTroubleshootings").value(2))
+                .andExpect(jsonPath("$.data.totalTroubleshootings").value(3))
                 .andExpect(jsonPath("$.data.solvedErrors").value(2))
                 .andExpect(jsonPath("$.data.unsolvedErrors").value(1))
                 .andExpect(jsonPath("$.data.resolutionRate").value(66.7))
                 .andExpect(jsonPath("$.data.favoriteCount").value(1))
+                .andExpect(jsonPath("$.data.errorsWithTroubleshooting").value(2))
+                .andExpect(jsonPath("$.data.troubleshootingRate").value(66.7))
+                .andExpect(jsonPath("$.data.errorsWithAiAnalysis").value(2))
+                .andExpect(jsonPath("$.data.aiAnalysisRate").value(66.7))
+                .andExpect(jsonPath("$.data.solvedWithoutTroubleshooting").value(1))
+                .andExpect(jsonPath("$.data.aiWithoutTroubleshooting").value(1))
                 .andExpect(jsonPath("$.data.languageStats.length()").value(2))
                 .andExpect(jsonPath("$.data.languageStats[0].language").value("Java"))
                 .andExpect(jsonPath("$.data.languageStats[0].count").value(2))
+                .andExpect(jsonPath("$.data.languageStats[0].solvedCount").value(1))
+                .andExpect(jsonPath("$.data.languageStats[0].unsolvedCount").value(1))
+                .andExpect(jsonPath("$.data.languageStats[0].resolutionRate").value(50.0))
                 .andExpect(jsonPath("$.data.languageStats[1].language").value("Python"))
                 .andExpect(jsonPath("$.data.languageStats[1].count").value(1))
+                .andExpect(jsonPath("$.data.frameworkStats.length()").value(2))
+                .andExpect(jsonPath("$.data.periodDays").value(3))
+                .andExpect(jsonPath("$.data.periodStart").value(today.minusDays(2).toString()))
+                .andExpect(jsonPath("$.data.periodEnd").value(today.toString()))
+                .andExpect(jsonPath("$.data.periodChanges.currentErrorCount").value(2))
+                .andExpect(jsonPath("$.data.periodChanges.previousErrorCount").value(0))
+                .andExpect(jsonPath("$.data.periodChanges.errorCountChange").value(2))
+                .andExpect(jsonPath("$.data.periodChanges.errorChangePercent")
+                        .value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.dailyStats.length()").value(3))
                 .andExpect(jsonPath("$.data.dailyStats[0].date")
                         .value(today.minusDays(2).toString()))
                 .andExpect(jsonPath("$.data.dailyStats[0].count").value(1))
                 .andExpect(jsonPath("$.data.dailyStats[1].count").value(0))
-                .andExpect(jsonPath("$.data.dailyStats[2].count").value(1));
+                .andExpect(jsonPath("$.data.dailyStats[2].count").value(1))
+                .andExpect(jsonPath("$.data.dailyTroubleshootingStats.length()").value(3))
+                .andExpect(jsonPath("$.data.dailyTroubleshootingStats[2].count").value(3))
+                .andExpect(jsonPath("$.data.periodChanges.currentTroubleshootingCount").value(3))
+                .andExpect(jsonPath("$.data.oldestUnresolvedErrors[0].id").value(error2))
+                .andExpect(jsonPath("$.data.oldestUnresolvedErrors[0].ageDays").value(2))
+                .andExpect(jsonPath("$.data.recentUnresolvedErrors[0].id").value(error2))
+                .andExpect(jsonPath("$.data.recentErrors.length()").value(3))
+                .andExpect(jsonPath("$.data.recentTroubleshootings.length()").value(3))
+                .andExpect(jsonPath("$.data.recentAiAnalyses.length()").value(3))
+                .andExpect(jsonPath("$.data.favoriteTroubleshootings.length()").value(1))
+                .andExpect(jsonPath("$.data.recommendations.length()").value(3));
 
         // 다른 사용자는 본인의 데이터만 조회
         mockMvc.perform(get("/api/dashboard")
@@ -121,6 +154,9 @@ class DashboardTests extends AuthTestConfig {
                 .andExpect(jsonPath("$.data.totalErrors").value(1))
                 .andExpect(jsonPath("$.data.totalTroubleshootings").value(1))
                 .andExpect(jsonPath("$.data.favoriteCount").value(1))
+                .andExpect(jsonPath("$.data.errorsWithTroubleshooting").value(1))
+                .andExpect(jsonPath("$.data.errorsWithAiAnalysis").value(0))
+                .andExpect(jsonPath("$.data.aiAnalysisRate").value(0.0))
                 .andExpect(jsonPath("$.data.dailyStats.length()").value(30));
     }
 
@@ -181,10 +217,11 @@ class DashboardTests extends AuthTestConfig {
 
         jdbcTemplate.update("""
                 INSERT INTO error_records
-                (user_id, title, language, error_message, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+            (user_id, title, language, framework, error_message, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                ownerId, title, language, "Test error", status,
+            ownerId, title, language, "Java".equals(language) ? "Spring Boot" : "FastAPI",
+            "Test error", status,
                 Timestamp.valueOf(date.atTime(12, 0))
         );
 
@@ -203,5 +240,13 @@ class DashboardTests extends AuthTestConfig {
                 """,
                 errorId, "Test troubleshooting", "Test reason", favorite
         );
+    }
+
+    private void createAiAnalysis(Long errorId) {
+        jdbcTemplate.update("""
+                INSERT INTO ai_analyses
+                    (error_record_id, root_cause, explanation, solution, model_name)
+                VALUES (?, 'cause', 'explanation', 'solution', 'mock-model')
+                """, errorId);
     }
 }

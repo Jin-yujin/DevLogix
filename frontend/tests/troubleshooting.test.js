@@ -29,6 +29,7 @@ const form = {
   improvedCode: '  new()',
   improvementReason: '충돌 방지',
   improvementEffect: '안정성',
+  otherMemo: '',
 }
 let response
 let sent
@@ -46,6 +47,7 @@ test('제목, WHY, 본문 바이트와 ID 검증', () => {
   assert.ok(validateRecord({ ...form, title: '   ' }).title)
   assert.ok(validateRecord({ ...form, improvementReason: '\n' }).improvementReason)
   assert.ok(validateRecord({ ...form, title: '가'.repeat(201) }).title)
+  assert.ok(validateRecord({ ...form, otherMemo: '😀'.repeat(5001) }).otherMemo)
   assert.deepEqual(
     validateRecord({ ...form, title: '😀'.repeat(200), improvedCode: '가'.repeat(21845) }),
     {},
@@ -61,6 +63,33 @@ test('등록과 수정에는 편집 필드만 전송', async () => {
   assert.deepEqual(sent, { method: 'post', url: '/errors/7/troubleshootings', data: form })
   await updateRecord(8, data)
   assert.deepEqual(sent, { method: 'put', url: '/troubleshootings/8', data: form })
+})
+
+test('이미지 첨부 변경은 multipart 계약을 사용하고 이미지가 없으면 JSON 호환 경로를 유지', async () => {
+  const previous = api.defaults.adapter
+  let request
+  api.defaults.adapter = async (config) => {
+    request = config
+    return { config, status: 200, data: { success: true, data: { id: 9 } } }
+  }
+
+  try {
+    const image = new File([new Uint8Array([1, 2])], 'result.webp', { type: 'image/webp' })
+    await createRecord(7, form, [image])
+    assert.equal(request.url, '/errors/7/troubleshootings/with-images')
+    assert.ok(request.data instanceof FormData)
+    assert.equal(request.data.getAll('images').length, 1)
+
+    await updateRecord(9, form, { keepImageIds: [], newImages: [] })
+    assert.equal(request.url, '/troubleshootings/9/with-images')
+    assert.deepEqual(JSON.parse(await request.data.get('keepImageIds').text()), [])
+
+    await createRecord(7, form)
+    assert.equal(request.url, '/errors/7/troubleshootings')
+    assert.deepEqual(JSON.parse(request.data), form)
+  } finally {
+    api.defaults.adapter = previous
+  }
 })
 
 test('개선 효과 분석은 입력만 전송하고 별도 타임아웃을 사용', async () => {

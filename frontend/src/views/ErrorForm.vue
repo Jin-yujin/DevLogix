@@ -4,6 +4,8 @@ import { computed, reactive, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createError, getError, updateError } from '../api/errors.js'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js'
+import ImageAttachments from '../components/ImageAttachments.vue'
+import LanguageSelect from '../components/LanguageSelect.vue'
 import {
   MAX_ERROR_DETAILS,
   getErrorDetails,
@@ -22,6 +24,7 @@ const form = reactive({
   title: '',
   language: '',
   framework: '',
+  otherMemo: '',
   details: [newErrorDetail()],
 })
 
@@ -29,8 +32,19 @@ const loading = ref(false)
 const saving = ref(false)
 const failure = ref('')
 const loadFailure = ref('')
+const existingImages = ref([])
+const initialImageIds = ref([])
+const newImages = ref([])
+const imageChanges = computed(
+  () => existingImages.value.map((image) => image.id).join(',') !== initialImageIds.value.join(',')
+    || newImages.value.length > 0,
+)
 const { markClean, markSaved } = useUnsavedChanges(
-  () => form,
+  () => ({
+    ...form,
+    existingImageIds: existingImages.value.map((image) => image.id),
+    newImages: newImages.value.map(({ name, size, lastModified }) => ({ name, size, lastModified })),
+  }),
   saving,
   '작성 중인 내용이 있습니다. 페이지를 이동하면 입력한 내용이 사라집니다. 이동할까요?',
 )
@@ -38,6 +52,8 @@ const { markClean, markSaved } = useUnsavedChanges(
 // 수정 화면에서는 기존 에러 데이터 조회
 async function load() {
   if (!isEdit.value) {
+    existingImages.value = []
+    initialImageIds.value = []
     markClean()
     return
   }
@@ -51,7 +67,10 @@ async function load() {
     form.title = record.title
     form.language = record.language
     form.framework = record.framework || ''
+    form.otherMemo = record.otherMemo || ''
     form.details = getErrorDetails(record)
+    existingImages.value = record.images || []
+    initialImageIds.value = existingImages.value.map((image) => image.id)
     markClean()
   } catch (error) {
     loadFailure.value = error.message
@@ -93,8 +112,17 @@ async function save() {
     }
 
     const record = isEdit.value
-      ? await updateError(id, payload)
-      : await createError(payload)
+      ? await updateError(
+        id,
+        payload,
+        imageChanges.value
+          ? {
+            keepImageIds: existingImages.value.map((image) => image.id),
+            newImages: newImages.value,
+          }
+          : null,
+      )
+      : await createError(payload, newImages.value)
 
     markSaved()
     await router.push('/errors/' + record.id)
@@ -162,27 +190,12 @@ onMounted(load)
           <label>
             <span>프로그래밍 언어 <span class="required">*</span></span>
 
-            <input
+            <LanguageSelect
               v-model="form.language"
-              list="languages"
               required
-              maxlength="50"
-              placeholder="예: Java"
+              placeholder="언어 검색 또는 입력"
               :disabled="saving"
             />
-
-            <datalist id="languages">
-              <option value="Java" />
-              <option value="JavaScript" />
-              <option value="Python" />
-              <option value="SQL" />
-              <option value="TypeScript" />
-              <option value="C" />
-              <option value="C++" />
-              <option value="Kotlin" />
-              <option value="HTML" />
-              <option value="CSS" />
-            </datalist>
           </label>
 
           <label>
@@ -260,6 +273,26 @@ onMounted(load)
             ＋ 에러 메시지 및 관련 코드 추가
           </button>
         </section>
+
+          <section class="error-image-section">
+            <h3>첨부 이미지 <span class="muted">(선택)</span></h3>
+            <ImageAttachments
+              v-model:existing-images="existingImages"
+              v-model:new-files="newImages"
+            />
+          </section>
+
+          <label>
+            <span>기타 메모 <span class="muted">(선택)</span></span>
+            <textarea
+              v-model="form.otherMemo"
+              rows="4"
+              maxlength="5000"
+              placeholder="추가로 기억해 둘 내용을 입력해 주세요."
+              :disabled="saving"
+            />
+            <small>{{ Array.from(form.otherMemo).length }} / 5,000자</small>
+          </label>
 
         <!-- 보안 안내 -->
         <div class="security-notice">

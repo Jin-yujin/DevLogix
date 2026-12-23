@@ -2,6 +2,7 @@
 import api from './axios.js'
 import { validId } from './troubleshooting.js'
 import { errorRequestBody } from '../components/errors/errorDetails.js'
+import { recordFormData } from './attachments.js'
 
 const root = '/errors'
 
@@ -31,6 +32,11 @@ export function listErrors(filters = {}) {
     params.language = filters.language.trim()
   }
 
+  if (filters.languageExact?.trim()) {
+    params.languageExact = filters.languageExact.trim()
+    delete params.language
+  }
+
   if (filters.status) {
     params.status = filters.status
   }
@@ -44,13 +50,25 @@ export function getError(id) {
 }
 
 // 에러 등록
-export function createError(form) {
-  return result(api.post(root, errorRequestBody(form)))
+export function createError(form, images = []) {
+  const body = errorRequestBody(form)
+  return images.length
+    ? result(api.post(root + '/with-images', recordFormData(body, images), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }))
+    : result(api.post(root, body))
 }
 
 // 에러 수정
-export function updateError(id, form) {
-  return result(api.put(root + '/' + checked(id), errorRequestBody(form)))
+export function updateError(id, form, imageChanges = null) {
+  const body = errorRequestBody(form)
+  return imageChanges
+    ? result(api.put(
+      root + '/' + checked(id) + '/with-images',
+      recordFormData(body, imageChanges.newImages, imageChanges.keepImageIds),
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    ))
+    : result(api.put(root + '/' + checked(id), body))
 }
 
 // 에러 삭제

@@ -38,9 +38,12 @@ public class OpenApiConfig {
         error(components, ErrorCode.INVALID_INPUT, "필수 항목, 형식, 길이 또는 경로 ID 오류");
         error(components, ErrorCode.DUPLICATE_EMAIL, "이미 가입된 이메일");
         error(components, ErrorCode.INVALID_CREDENTIALS, "이메일 또는 비밀번호 불일치");
+        error(components, ErrorCode.INVALID_CURRENT_PASSWORD, "현재 비밀번호 불일치");
+        error(components, ErrorCode.PASSWORD_UNCHANGED, "새 비밀번호가 기존 비밀번호와 동일");
         error(components, ErrorCode.UNAUTHORIZED, "토큰 누락, 만료 또는 검증 실패");
         error(components, ErrorCode.AI_ANALYSIS_FAILED, "GMS 설정, 통신 또는 분석 결과 오류");
         error(components, ErrorCode.USER_NOT_FOUND, "토큰에 해당하는 회원 없음");
+        error(components, ErrorCode.NOT_FOUND, "이미지가 없거나 다른 회원의 이미지");
         error(components, ErrorCode.ERROR_RECORD_NOT_FOUND, "에러 기록이 없거나 다른 회원의 기록");
         error(components, ErrorCode.TROUBLESHOOTING_NOT_FOUND, "트러블슈팅이 없거나 다른 회원의 기록");
 
@@ -73,35 +76,24 @@ public class OpenApiConfig {
             if (response == null || response.getContent() == null) return;
             Object data;
             switch (operation.getOperationId()) {
-                case "errorCreate", "errorUpdate", "errorFindById" -> data = errorExample("UNSOLVED");
+                case "errorCreate", "errorUpdate", "errorFindById",
+                     "errorCreateWithImages", "errorUpdateWithImages" -> data = errorExample("UNSOLVED");
                 case "errorUpdateStatus" -> data = errorExample("SOLVED");
                 case "errorFindAll" -> data = List.of(errorExample("UNSOLVED"));
                 case "aiAnalyze" -> data = analysisExample();
                 case "improvementAnalysis" -> data = improvementAnalysisExample();
-case "dashboardGet" -> data = Map.of(
-        "totalErrors", 3,
-        "totalTroubleshootings", 2,
-        "solvedErrors", 2,
-        "unsolvedErrors", 1,
-        "resolutionRate", 66.7,
-        "favoriteCount", 1,
-        "languageStats", List.of(
-                Map.of("language", "Java", "count", 2),
-                Map.of("language", "Python", "count", 1)
-        ),
-        "dailyStats", List.of(
-                Map.of("date", "2026-12-20", "count", 1),
-                Map.of("date", "2026-12-21", "count", 0),
-                Map.of("date", "2026-12-22", "count", 2)
-        )
-);
+                case "dashboardGet" -> data = dashboardExample();
                 case "aiFindAll" -> data = List.of(analysisExample());
                 case "signup", "delete", "errorDelete" -> data = null;
                 case "login" -> data = Map.of("accessToken", "<발급된 JWT>");
-                case "me" -> data = Map.of("id", 1, "email", "member@example.com", "nickname", "Developer");
+                case "me", "updateMyNickname" -> data = Map.of(
+                        "id", 1, "email", "member@example.com", "nickname", "Developer",
+                        "createdAt", "2026-12-21T12:00:00"
+                );
+                case "changeMyPassword" -> data = null;
                 case "list", "byError", "favorites" ->
                         data = List.of(recordExample(true, "favorites".equals(operation.getOperationId())));
-                case "create", "get", "update", "favorite" ->
+                case "create", "get", "update", "favorite", "createWithImages", "updateWithImages" ->
                         data = recordExample(false, "favorite".equals(operation.getOperationId()));
                 default -> { return; }
             }
@@ -119,6 +111,7 @@ case "dashboardGet" -> data = Map.of(
         example.put("framework", "Vue");
         example.put("errorMessage", "Cannot read properties of undefined");
         example.put("codeSnippet", "rows[0].name");
+        example.put("otherMemo", "재현 환경과 추가 관찰");
         example.put("details", List.of(Map.of(
                 "id", 31,
                 "errorRecordId", 17,
@@ -130,6 +123,59 @@ case "dashboardGet" -> data = Map.of(
         example.put("status", status);
         example.put("createdAt", "2026-12-21T12:00:00");
         example.put("updatedAt", "2026-12-21T12:00:00");
+        example.put("images", List.of(Map.of(
+                "id", 81,
+                "fileName", "image.png",
+                "contentType", "image/png",
+                "sizeBytes", 2048,
+                "sortOrder", 0,
+                "createdAt", "2026-12-21T12:00:00"
+        )));
+        return example;
+    }
+
+    private Map<String, Object> dashboardExample() {
+        Map<String, Object> example = new LinkedHashMap<>();
+        example.put("periodDays", 30);
+        example.put("periodStart", "2026-11-23");
+        example.put("periodEnd", "2026-12-22");
+        example.put("totalErrors", 3);
+        example.put("totalTroubleshootings", 2);
+        example.put("solvedErrors", 2);
+        example.put("unsolvedErrors", 1);
+        example.put("resolutionRate", 66.7);
+        example.put("favoriteCount", 1);
+        example.put("errorsWithTroubleshooting", 1);
+        example.put("troubleshootingRate", 33.3);
+        example.put("errorsWithAiAnalysis", 2);
+        example.put("aiAnalysisRate", 66.7);
+        example.put("solvedWithoutTroubleshooting", 1);
+        example.put("aiWithoutTroubleshooting", 1);
+        example.put("languageStats", List.of(Map.of(
+                "language", "Java", "count", 2, "solvedCount", 1,
+                "unsolvedCount", 1, "resolutionRate", 50.0
+        )));
+        example.put("frameworkStats", List.of(Map.of("framework", "Spring Boot", "count", 2)));
+        example.put("dailyStats", List.of(Map.of("date", "2026-12-22", "count", 1)));
+        example.put("dailyTroubleshootingStats", List.of(Map.of("date", "2026-12-22", "count", 1)));
+
+        Map<String, Object> changes = new LinkedHashMap<>();
+        changes.put("currentErrorCount", 1);
+        changes.put("previousErrorCount", 0);
+        changes.put("errorCountChange", 1);
+        changes.put("errorChangePercent", null);
+        changes.put("currentTroubleshootingCount", 1);
+        changes.put("previousTroubleshootingCount", 0);
+        changes.put("troubleshootingCountChange", 1);
+        changes.put("troubleshootingChangePercent", null);
+        example.put("periodChanges", changes);
+        example.put("oldestUnresolvedErrors", List.of());
+        example.put("recentUnresolvedErrors", List.of());
+        example.put("recentErrors", List.of());
+        example.put("recentTroubleshootings", List.of());
+        example.put("recentAiAnalyses", List.of());
+        example.put("favoriteTroubleshootings", List.of());
+        example.put("recommendations", List.of("해결된 에러를 트러블슈팅으로 정리해 보세요."));
         return example;
     }
 
@@ -164,6 +210,8 @@ case "dashboardGet" -> data = Map.of(
         row.put("improvedCode", summary ? null : "rows[0]?.name ?? ''");
         row.put("improvementReason", "결과가 없어도 화면을 표시해야 한다.");
         row.put("improvementEffect", summary ? null : "빈 결과에서도 화면이 표시된다.");
+        row.put("otherMemo", summary ? null : "확인한 실행 환경");
+        row.put("images", List.of());
         row.put("isFavorite", favorite);
         row.put("createdAt", "2026-12-21T12:00:00");
         row.put("updatedAt", "2026-12-21T12:00:00");

@@ -1,10 +1,13 @@
 package com.devlogix.troubleshooting.domain;
 
+import com.devlogix.attachment.dto.ImageAttachment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Getter
 @Setter
@@ -26,8 +29,11 @@ public class Troubleshooting {
     private String improvementReason;
     @Schema(description = "개선 후 확인한 효과")
     private String improvementEffect;
+    @Schema(description = "선택 기타 메모")
+    private String otherMemo;
     @Schema(description = "현재 회원의 즐겨찾기 등록 여부")
     private Boolean isFavorite;
+    private List<ImageAttachment> images = new ArrayList<>();
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

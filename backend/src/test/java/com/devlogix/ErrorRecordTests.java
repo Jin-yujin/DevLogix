@@ -11,8 +11,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockPart;
+import org.springframework.http.MediaType;
+import tools.jackson.databind.json.JsonMapper;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.UUID;
 
@@ -24,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @Sql({"/troubleshooting.sql", "/ai-analysis.sql"})
 class ErrorRecordTests extends AuthTestConfig {
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     @Autowired
     private JwtService jwt;
@@ -62,6 +72,127 @@ class ErrorRecordTests extends AuthTestConfig {
 
         token = bearer(email);
         otherToken = bearer(otherEmail);
+    }
+
+    @Test
+    void imageAttachmentsAreValidatedPrivateAndSavedAtomicallyForBothRecordTypes() throws Exception {
+        byte[] png = pngImage();
+        MockPart errorRequest = jsonPart("request", """
+                {"title":"이미지 에러","language":"Java","errorMessage":"문제"}
+                """);
+        var createdError = mockMvc.perform(multipart("/api/errors/with-images")
+                        .file(new MockMultipartFile("images", "screen.png", "image/png", png))
+                        .part(errorRequest)
+                        .header("Authorization", token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.images.length()").value(1))
+                .andExpect(jsonPath("$.data.images[0].contentType").value("image/png"))
+                .andReturn();
+        Long errorId = jsonMapper.readTree(createdError.getResponse().getContentAsByteArray())
+                .at("/data/id").asLong();
+        Long errorImageId = jsonMapper.readTree(createdError.getResponse().getContentAsByteArray())
+                .at("/data/images/0/id").asLong();
+
+        mockMvc.perform(get("/api/images/{id}", errorImageId).header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "image/png"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+        mockMvc.perform(get("/api/images/{id}", errorImageId).header("Authorization", otherToken))
+                .andExpect(status().isNotFound());
+
+        MockPart troubleshootingRequest = jsonPart("request", """
+                {"title":"이미지 해결","improvementReason":"근거","resolutionNote":"검증"}
+                """);
+        var createdTroubleshooting = mockMvc.perform(multipart(
+                        "/api/errors/{errorId}/troubleshootings/with-images", errorId)
+                        .file(new MockMultipartFile("images", "result.png", "image/png", png))
+                        .part(troubleshootingRequest)
+                        .header("Authorization", token))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.images.length()").value(1))
+                .andReturn();
+        Long troubleshootingId = jsonMapper.readTree(createdTroubleshooting.getResponse().getContentAsByteArray())
+                .at("/data/id").asLong();
+        Long troubleshootingImageId = jsonMapper.readTree(createdTroubleshooting.getResponse().getContentAsByteArray())
+                .at("/data/images/0/id").asLong();
+        mockMvc.perform(get("/api/images/{id}", troubleshootingImageId).header("Authorization", token))
+                .andExpect(status().isOk());
+
+        MockPart updateRequest = jsonPart("request", """
+                {"title":"이미지 에러 수정","language":"Java","errorMessage":"문제"}
+                """);
+        MockPart retainedImages = jsonPart("keepImageIds", "[]");
+        mockMvc.perform(multipart("/api/errors/{id}/with-images", errorId)
+                        .part(updateRequest)
+                        .part(retainedImages)
+                        .with(request -> {
+                            request.setMethod("PUT");
+                            return request;
+                        })
+                        .header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.images.length()").value(0));
+        mockMvc.perform(get("/api/images/{id}", errorImageId).header("Authorization", token))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/troubleshootings/{id}", troubleshootingId).header("Authorization", otherToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void imageUploadRejectsUnsupportedAndMismatchedFormats() throws Exception {
+        Long userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email = ?", Long.class, email);
+        for (MockMultipartFile image : new MockMultipartFile[]{
+                new MockMultipartFile("images", "unsafe.svg", "image/svg+xml", "<svg/>".getBytes()),
+                new MockMultipartFile("images", "fake.png", "image/png", "not an image".getBytes()),
+                new MockMultipartFile("images", "wrong.jpg", "image/jpeg", pngImage())
+        }) {
+            mockMvc.perform(multipart("/api/errors/with-images")
+                            .file(image)
+                            .part(jsonPart("request", """
+                                    {"title":"형식 검사","language":"Java","errorMessage":"문제"}
+                                    """))
+                            .header("Authorization", token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("잘못된 입력값입니다."));
+            assertEquals(0, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM error_records WHERE user_id = ?", Integer.class, userId));
+        }
+
+        var tooMany = multipart("/api/errors/with-images")
+                .part(jsonPart("request", """
+                        {"title":"이미지 개수 검사","language":"Java","errorMessage":"문제"}
+                        """))
+                .header("Authorization", token);
+        for (int i = 0; i < 6; i++) {
+            tooMany.file(new MockMultipartFile("images", "screen-" + i + ".png", "image/png", pngImage()));
+        }
+        mockMvc.perform(tooMany).andExpect(status().isBadRequest());
+
+        mockMvc.perform(multipart("/api/errors/with-images")
+                        .file(new MockMultipartFile("images", "large.png", "image/png",
+                                new byte[5 * 1024 * 1024 + 1]))
+                        .part(jsonPart("request", """
+                                {"title":"이미지 크기 검사","language":"Java","errorMessage":"문제"}
+                                """))
+                        .header("Authorization", token))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM image_attachments WHERE user_id = ?", Integer.class, userId));
+    }
+
+    private MockPart jsonPart(String name, String content) {
+        MockPart part = new MockPart(name, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        return part;
+    }
+
+    private byte[] pngImage() throws IOException {
+        BufferedImage image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 
     @Test
@@ -159,6 +290,42 @@ class ErrorRecordTests extends AuthTestConfig {
         mockMvc.perform(get("/api/errors/{id}", id)
                         .header("Authorization", token))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void otherMemoIsOptionalEditableAndLimitedToFiveThousandCharacters() throws Exception {
+        var result = mockMvc.perform(post("/api/errors")
+                        .header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "title":"메모 테스트",
+                                  "language":"Java",
+                                  "errorMessage":"문제",
+                                  "otherMemo":"첫 줄\\n두 번째 줄"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.otherMemo").value("첫 줄\n두 번째 줄"))
+                .andReturn();
+        Long id = jsonMapper.readTree(result.getResponse().getContentAsByteArray()).at("/data/id").asLong();
+
+        mockMvc.perform(put("/api/errors/{id}", id)
+                        .header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {"title":"메모 수정","language":"Java","errorMessage":"문제","otherMemo":"수정된 메모"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.otherMemo").value("수정된 메모"));
+
+        mockMvc.perform(post("/api/errors")
+                        .header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {"title":"메모 제한","language":"Java","errorMessage":"문제","otherMemo":"%s"}
+                                """.formatted("😀".repeat(5001))))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -332,6 +499,12 @@ class ErrorRecordTests extends AuthTestConfig {
         assertLanguageCount("script", 2);
         assertLanguageCount("  Java  ", 2);
         assertLanguageCount("   ", 3);
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("languageExact", "JavaScript"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].language").value("JavaScript"));
 
         mockMvc.perform(get("/api/errors")
                         .header("Authorization", token)

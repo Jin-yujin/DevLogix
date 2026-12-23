@@ -6,13 +6,18 @@ import {
   getError,
   deleteError,
   updateErrorStatus,
+  listAnalyses,
 } from '../api/errors.js'
 import { recordsForError } from '../api/troubleshooting.js'
 import AiAnalysisPanel from '../components/errors/AiAnalysisPanel.vue'
 import { getErrorDetails } from '../components/errors/errorDetails.js'
+import ImageAttachments from '../components/ImageAttachments.vue'
+import { downloadRecordMarkdown } from '../utils/recordReports.js'
+import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const id = route.params.id
 
 const record = ref(null)
@@ -23,6 +28,7 @@ const loading = ref(false)
 const solutionsLoading = ref(false)
 const saving = ref(false)
 const analyzing = ref(false)
+const exporting = ref(false)
 
 const failure = ref('')
 const actionFailure = ref('')
@@ -101,6 +107,24 @@ async function remove() {
     actionFailure.value = error.message
   } finally {
     saving.value = false
+  }
+}
+
+async function exportMarkdown() {
+  if (!record.value || exporting.value) return
+  exporting.value = true
+  actionFailure.value = ''
+  try {
+    const analyses = await listAnalyses(id)
+    await downloadRecordMarkdown('error', record.value, {
+      details: details.value,
+      analysis: analyses[0] || null,
+      author: auth.user?.nickname || '',
+    })
+  } catch (error) {
+    actionFailure.value = error.message
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -195,6 +219,17 @@ onMounted(load)
           >
             삭제
           </button>
+          <button class="ts-btn" :disabled="exporting" @click="exportMarkdown">
+            {{ exporting ? 'Markdown 생성 중…' : 'Markdown 내보내기' }}
+          </button>
+          <a
+            class="ts-btn"
+            :href="router.resolve('/reports/error/' + record.id).href"
+            target="_blank"
+            rel="noopener"
+          >
+            PDF 보고서 (인쇄 / PDF 저장)
+          </a>
         </div>
 
         <p v-if="actionFailure" role="alert">
@@ -220,6 +255,16 @@ onMounted(load)
           <pre v-if="detail.codeSnippet" class="code-block">{{ detail.codeSnippet }}</pre>
           <p v-else class="ts-text muted">등록된 코드가 없습니다.</p>
         </article>
+      </section>
+
+      <section v-if="record.images?.length" class="ts-panel ts-fields">
+        <h3>첨부 이미지</h3>
+        <ImageAttachments :existing-images="record.images" readonly />
+      </section>
+
+      <section v-if="record.otherMemo?.trim()" class="ts-panel ts-fields">
+        <h3>기타 메모</h3>
+        <p class="ts-text">{{ record.otherMemo }}</p>
       </section>
 
       <!-- AI 분석 영역 -->

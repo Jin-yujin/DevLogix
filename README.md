@@ -15,16 +15,17 @@ AI 기반 개발자 에러 분석 및 트러블슈팅 지식 관리 서비스입
 
 | 기능 | 구현 내용 | 담당 |
 |---|---|---|
-| 회원가입·로그인 | 입력 검증, 중복 이메일, BCrypt, JWT Access Token, 내 정보 조회 | 팀원 B |
-| 에러 기록 | 사용자별 CRUD, 파일별 다중 에러 상세, 제목/메시지/경로 검색, 언어·해결 상태 필터, 상태 변경 | 팀원 A |
+| 회원가입·로그인·프로필 | 입력 검증, BCrypt, 내 정보·가입일, 닉네임 변경, 토큰 버전 기반 비밀번호 변경 | 팀원 B |
+| 에러 기록 | 사용자별 CRUD, 파일별 다중 상세, 이미지·기타 메모, 통합 검색·언어·상태 필터 | 팀원 A |
 | AI 에러 분석 | 다중 에러 상세 기반 GMS 분석, 구조화 결과 저장, 재분석·이력 조회 | 팀원 A |
-| 대시보드 | 에러·트러블슈팅 집계, 해결률, 언어별·기간별 통계, 즐겨찾기 수 | 팀원 A |
-| 트러블슈팅 | 에러 연결, 실제 해결 과정, Before/After 코드, WHY·개선 효과, Myers 기반 변경 비교 | 팀원 B |
+| 대시보드 | 부모 에러 기준 해결·활용률, 기간별 에러/트러블슈팅, 기술 통계, 미해결·최근 활동 | 팀원 A |
+| 트러블슈팅 | 에러 연결, 이미지·기타 메모, Before/After 코드, WHY·개선 효과, Myers 기반 Diff | 팀원 B |
 | AI 개선 효과 분석 | 저장 전 Before/After 분석, 항목별 미리보기, 사용자가 선택한 추천 문장 반영 | 팀원 B |
 | 즐겨찾기 | 등록·해제, 사용자별 목록, 상세 상태 동기화 | 팀원 B |
-| 공통 UI | 인증 레이아웃, 반응형 메뉴, 로딩·실패·빈 상태 | 팀원 B |
+| 내보내기 | 이미지 포함 Markdown ZIP, 브라우저 인쇄 기반 PDF 저장 | 팀원 B |
+| 공통 UI | 언어 검색형 선택, 프로필 메뉴, 반응형 화면과 실패·빈 상태 처리 | 팀원 B |
 
-로그아웃은 브라우저의 Access Token과 사용자 상태를 제거합니다. 서버 측 토큰 폐기/갱신 API는 구현되어 있지 않습니다.
+로그아웃은 브라우저의 Access Token과 사용자 상태를 제거합니다. 로그아웃은 서버 토큰을 폐기하지 않지만 비밀번호 변경은 토큰 버전을 증가시켜 기존 JWT를 무효화합니다. 자동 갱신은 제공하지 않습니다.
 
 ## 기술 스택
 
@@ -70,15 +71,19 @@ flowchart TD
 ```mermaid
 erDiagram
     USERS ||--o{ ERROR_RECORDS : owns
+    USERS ||--o{ IMAGE_ATTACHMENTS : owns
     ERROR_RECORDS ||--|{ ERROR_DETAILS : contains
     ERROR_RECORDS ||--o{ AI_ANALYSES : has_history
     ERROR_RECORDS ||--o{ TROUBLESHOOTINGS : has_solutions
+    ERROR_RECORDS ||--o{ IMAGE_ATTACHMENTS : includes
+    TROUBLESHOOTINGS ||--o{ IMAGE_ATTACHMENTS : includes
 
     USERS {
         BIGINT id PK
         VARCHAR email UK
         VARCHAR password
         VARCHAR nickname
+        BIGINT token_version
         DATETIME created_at
         DATETIME updated_at
     }
@@ -90,6 +95,7 @@ erDiagram
         VARCHAR framework
         TEXT error_message
         TEXT code_snippet
+        TEXT other_memo
         VARCHAR status
         DATETIME created_at
         DATETIME updated_at
@@ -121,13 +127,26 @@ erDiagram
         TEXT improved_code
         TEXT improvement_reason
         TEXT improvement_effect
+        TEXT other_memo
         BOOLEAN is_favorite
         DATETIME created_at
         DATETIME updated_at
     }
+    IMAGE_ATTACHMENTS {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT error_record_id FK
+        BIGINT troubleshooting_id FK
+        VARCHAR file_name
+        VARCHAR content_type
+        BIGINT size_bytes
+        INT sort_order
+        LONGBLOB image_data
+        DATETIME created_at
+    }
 ```
 
-즐겨찾기는 별도 테이블이 아니라 `troubleshootings.is_favorite`로 저장됩니다. 새 설치는 `database/schema.sql`을 실행하고, 기존 DB는 [마이그레이션 안내](docs/SETUP.md#기존-db-마이그레이션)를 따릅니다. 에러 부모를 삭제하면 상세 정보, 연결된 AI 분석과 트러블슈팅도 외래 키 `ON DELETE CASCADE`로 삭제됩니다. 트러블슈팅 단독 삭제는 에러나 AI 분석을 삭제하지 않습니다.
+즐겨찾기는 별도 테이블이 아니라 `troubleshootings.is_favorite`로 저장됩니다. 이미지 BLOB은 `image_attachments`에 있으며 부모 기록 삭제 시 외래 키로 함께 삭제됩니다. 새 설치는 `database/schema.sql`을 실행하고, 기존 DB는 V2 후 [V3 마이그레이션 안내](docs/SETUP.md#v3-사용자-경험-마이그레이션)를 따릅니다. V3는 토큰 버전, 기타 메모, 이미지 저장 테이블을 추가합니다. 에러 부모를 삭제하면 상세 정보, AI 분석, 트러블슈팅과 첨부 이미지가 함께 삭제됩니다.
 
 ## 기능 명세 및 API
 
@@ -138,6 +157,8 @@ erDiagram
 | 회원가입 | `POST /api/auth/signup` | 201 |
 | 로그인 | `POST /api/auth/login` | 200 |
 | 내 정보 | `GET /api/users/me` | 200 |
+| 닉네임 변경 | `PUT /api/users/me` | 200 |
+| 비밀번호 변경 및 기존 토큰 무효화 | `POST /api/users/me/password` | 200 |
 | 에러 등록 / 목록 | `POST /api/errors`, `GET /api/errors` | 201 / 200 |
 | 에러 상세 / 수정 / 삭제 | `GET, PUT, DELETE /api/errors/{id}` | 200 |
 | 해결 상태 변경 | `PATCH /api/errors/{id}/status` | 200 |
@@ -147,6 +168,9 @@ erDiagram
 | 에러별 트러블슈팅 등록 / 목록 | `POST, GET /api/errors/{errorId}/troubleshootings` | 201 / 200 |
 | 트러블슈팅 목록 / 즐겨찾기 목록 | `GET /api/troubleshootings`, `GET /api/troubleshootings/favorites` | 200 |
 | 트러블슈팅 상세 / 수정 / 삭제 | `GET, PUT, DELETE /api/troubleshootings/{id}` | 200 |
+| 에러 이미지 포함 등록 / 수정 | `POST /api/errors/with-images`, `PUT /api/errors/{id}/with-images` | 201 / 200 |
+| 트러블슈팅 이미지 포함 등록 / 수정 | `POST /api/errors/{errorId}/troubleshootings/with-images`, `PUT /api/troubleshootings/{id}/with-images` | 201 / 200 |
+| 인증 이미지 조회 | `GET /api/images/{id}` | 200 |
 | 즐겨찾기 상태 변경 | `PATCH /api/troubleshootings/{id}/favorite` | 200 |
 | 대시보드 통계 | `GET /api/dashboard?days=30` | 200 |
 
@@ -221,6 +245,10 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
 
 주요 오류 상태는 입력 오류 400, 인증 실패/만료 401, 중복 이메일 409, 데이터 없음 또는 타인 소유 데이터 404, AI 분석 실패 502입니다. 삭제 성공은 `data: null`입니다.
 
+에러 및 트러블슈팅에는 선택 `otherMemo`를 저장할 수 있으며 최대 5,000자입니다. 이미지 저장은 기존 JSON 요청과 별도 multipart `with-images` 경로를 사용하여 기존 API 클라이언트와 호환됩니다. JPEG, PNG, WebP만 가능하고 서버에서 형식·크기·개수를 검사합니다. 상세 화면의 Markdown 내보내기는 이미지가 있으면 상대 경로 이미지 파일을 포함한 ZIP을 만듭니다. PDF 보고서는 A4 인쇄 레이아웃이며 브라우저 인쇄 대화상자에서 PDF로 저장합니다. 별도 PDF 서비스나 폰트 라이브러리를 추가하지 않습니다.
+
+비밀번호 변경은 `POST /api/users/me/password`로 현재 비밀번호, 새 비밀번호, 확인값을 전송합니다. 새 비밀번호는 UTF-8 72바이트 이하이고 현재 비밀번호와 달라야 합니다. 성공 시 `users.token_version`이 증가하여 서버가 이전 JWT를 거부합니다. 프로필 이메일은 읽기 전용이며 닉네임은 `PUT /api/users/me`에서 변경합니다.
+
 ### AI 분석 동작
 
 분석은 사용자가 에러 상세에서 명시적으로 요청할 때에만 GMS를 호출합니다. 저장된 에러 정보가 백엔드에서 GMS로 전송되므로 민감정보는 먼저 제거해야 합니다. 분석 결과는 `rootCause`, `explanation`, `solution`, `suggestedCode`로 저장되며 실제 적용 코드는 트러블슈팅의 `improvedCode`에 따로 기록합니다. 키가 없거나 GMS/응답에 문제가 있으면 502를 반환하고, 다른 CRUD 기능은 계속 사용할 수 있습니다.
@@ -238,8 +266,15 @@ AI 개선 효과 분석은 트러블슈팅 저장 전에도 `originalCode`, `imp
 | `solvedErrors`, `unsolvedErrors` | 상태별 에러 수 |
 | `resolutionRate` | 해결률(%), 소수점 첫째 자리 반올림, 에러가 없으면 0 |
 | `favoriteCount` | 즐겨찾기한 트러블슈팅 수 |
-| `languageStats` | 언어별 전체 에러 수 |
-| `dailyStats` | 요청 기간의 날짜별 에러 수, 기록이 없는 날은 0 |
+| `errorsWithTroubleshooting`, `troubleshootingRate` | 트러블슈팅이 하나 이상 연결된 부모 에러 수 및 전체 에러 대비 비율 |
+| `errorsWithAiAnalysis`, `aiAnalysisRate` | AI 분석이 하나 이상 있는 부모 에러 수 및 전체 에러 대비 비율 |
+| `languageStats` | 언어별 부모 에러 수, 해결/미해결 수 및 해결률 |
+| `frameworkStats` | 프레임워크별 부모 에러 수 |
+| `dailyStats`, `dailyTroubleshootingStats` | 요청 기간의 날짜별 에러·트러블슈팅 수, 비어 있는 날짜는 0 |
+| `periodChanges` | 동일 길이 직전 기간과 비교한 두 활동의 건수 변화 |
+| `oldestUnresolvedErrors`, `recentUnresolvedErrors` | 오래된/최근 미해결 에러 |
+| `recentErrors`, `recentTroubleshootings`, `recentAiAnalyses` | 최근 기록 활동 |
+| `favoriteTroubleshootings`, `recommendations` | 즐겨찾기 바로가기와 실제 집계 기반 추천 |
 
 예시:
 

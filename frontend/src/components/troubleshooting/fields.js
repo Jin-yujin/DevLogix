@@ -16,6 +16,8 @@ export function validateRecord(form) {
     if (form[key] && new TextEncoder().encode(form[key]).length > 65535)
       errors[key] = label + ' 항목은 UTF-8 기준 65,535바이트까지 입력할 수 있습니다.'
   }
+  if (form.otherMemo && Array.from(form.otherMemo).length > 5000)
+    errors.otherMemo = '기타 메모는 5,000자까지 입력할 수 있습니다.'
   return errors
 }
 

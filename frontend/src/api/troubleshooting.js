@@ -1,4 +1,5 @@
 import api from './axios.js'
+import { recordFormData } from './attachments.js'
 
 const root = '/troubleshootings'
 const pendingFavorites = new Map()
@@ -19,8 +20,11 @@ function body({
   improvedCode,
   improvementReason,
   improvementEffect,
+  otherMemo,
 }) {
-  return { title, resolutionNote, originalCode, improvedCode, improvementReason, improvementEffect }
+  const result = { title, resolutionNote, originalCode, improvedCode, improvementReason, improvementEffect }
+  if (otherMemo !== undefined) result.otherMemo = otherMemo
+  return result
 }
 
 async function result(request) {
@@ -38,9 +42,22 @@ export async function getRecord(id) {
   await Promise.allSettled([pendingFavorites.get(String(id))])
   return result(api.get(root + '/' + checked(id)))
 }
-export const createRecord = (errorId, form) =>
-  result(api.post('/errors/' + checked(errorId) + root, body(form)))
-export const updateRecord = (id, form) => result(api.put(root + '/' + checked(id), body(form)))
+export const createRecord = (errorId, form, images = []) =>
+  images.length
+    ? result(api.post(
+      '/errors/' + checked(errorId) + root + '/with-images',
+      recordFormData(body(form), images),
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    ))
+    : result(api.post('/errors/' + checked(errorId) + root, body(form)))
+export const updateRecord = (id, form, imageChanges = null) =>
+  imageChanges
+    ? result(api.put(
+      root + '/' + checked(id) + '/with-images',
+      recordFormData(body(form), imageChanges.newImages, imageChanges.keepImageIds),
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    ))
+    : result(api.put(root + '/' + checked(id), body(form)))
 export const analyzeImprovement = (errorId, form) =>
   result(
     api.post(

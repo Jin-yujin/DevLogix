@@ -30,6 +30,12 @@ export const useAuthStore = defineStore('auth', () => {
     if (token && token === accessToken.value) user.value = profile
   }
 
+  async function updateNickname(nickname) {
+    const updatedUser = await authApi.updateNickname(nickname)
+    user.value = updatedUser
+    return updatedUser
+  }
+
   async function run(task) {
     if (isLoading.value) return false
     isLoading.value = true
@@ -95,6 +101,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     signup,
     fetchUser,
+    updateNickname,
     logout,
   }
 })

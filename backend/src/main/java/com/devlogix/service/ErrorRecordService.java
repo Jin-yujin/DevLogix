@@ -1,6 +1,7 @@
 
 package com.devlogix.service;
 
+import com.devlogix.attachment.service.ImageAttachmentService;
 import com.devlogix.dto.ErrorRecord;
 import com.devlogix.dto.ErrorDetail;
 import com.devlogix.dto.ErrorDetailRequest;
@@ -11,6 +12,7 @@ import com.devlogix.common.exception.BusinessException;
 import com.devlogix.common.exception.ErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,22 +24,31 @@ public class ErrorRecordService {
 
     private final ErrorRecordMapper errorRecordMapper;
     private final ErrorDetailMapper errorDetailMapper;
+    private final ImageAttachmentService imageAttachmentService;
 
     public ErrorRecordService(
             ErrorRecordMapper errorRecordMapper,
-            ErrorDetailMapper errorDetailMapper
+            ErrorDetailMapper errorDetailMapper,
+            ImageAttachmentService imageAttachmentService
     ) {
         this.errorRecordMapper = errorRecordMapper;
         this.errorDetailMapper = errorDetailMapper;
+        this.imageAttachmentService = imageAttachmentService;
     }
 
     // 에러 등록
     @Transactional
     public ErrorRecord create(Long userId, ErrorRequest request) {
+        return create(userId, request, null);
+    }
+
+    @Transactional
+    public ErrorRecord create(Long userId, ErrorRequest request, List<MultipartFile> images) {
         List<ErrorDetail> details = details(request);
         ErrorRecord errorRecord = record(userId, request, details);
         errorRecordMapper.insert(errorRecord);
         errorDetailMapper.insertAll(errorRecord.id, details);
+        imageAttachmentService.replaceForError(userId, errorRecord.id, List.of(), images);
 
         return findById(errorRecord.id, userId);
     }
@@ -47,7 +58,8 @@ public class ErrorRecordService {
             Long userId,
             String keyword,
             String language,
-            String status
+            String status,
+            String languageExact
     ) {
         String normalizedKeyword = keyword == null ? null : keyword.trim();
         if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
@@ -57,13 +69,21 @@ public class ErrorRecordService {
         if (normalizedLanguage != null && normalizedLanguage.isEmpty()) {
             normalizedLanguage = null;
         }
+        String normalizedExactLanguage = languageExact == null ? null : languageExact.trim();
+        if (normalizedExactLanguage != null && normalizedExactLanguage.isEmpty()) {
+            normalizedExactLanguage = null;
+        }
 
         if (status != null && !status.isBlank()) {
             validateStatus(status);
         }
 
         List<ErrorRecord> records = errorRecordMapper.findAll(
-                userId, normalizedKeyword, normalizedLanguage, status == null || status.isBlank() ? null : status);
+                userId,
+                normalizedKeyword,
+                normalizedLanguage,
+                status == null || status.isBlank() ? null : status,
+                normalizedExactLanguage);
         attachDetails(records);
         return records;
     }
@@ -83,6 +103,7 @@ public class ErrorRecordService {
 
         errorRecord.details = errorDetailMapper.findByErrorRecordId(id);
         syncLegacyFields(errorRecord);
+        errorRecord.images = imageAttachmentService.listForErrors(userId, List.of(id));
         return errorRecord;
     }
 
@@ -93,7 +114,28 @@ public class ErrorRecordService {
             Long userId,
             ErrorRequest request
     ) {
+        return updateRecord(id, userId, request, null, null, false);
+    }
 
+    @Transactional
+    public ErrorRecord updateWithImages(
+            Long id,
+            Long userId,
+            ErrorRequest request,
+            List<Long> keepImageIds,
+            List<MultipartFile> images
+    ) {
+        return updateRecord(id, userId, request, keepImageIds, images, true);
+    }
+
+    private ErrorRecord updateRecord(
+            Long id,
+            Long userId,
+            ErrorRequest request,
+            List<Long> keepImageIds,
+            List<MultipartFile> images,
+            boolean replaceImages
+    ) {
         findById(id, userId);
         List<ErrorDetail> details = details(request);
         ErrorRecord errorRecord = record(userId, request, details);
@@ -101,6 +143,9 @@ public class ErrorRecordService {
         errorRecordMapper.update(errorRecord);
         errorDetailMapper.deleteByErrorRecordId(id);
         errorDetailMapper.insertAll(id, details);
+        if (replaceImages) {
+            imageAttachmentService.replaceForError(userId, id, keepImageIds, images);
+        }
 
         return findById(id, userId);
     }
@@ -149,6 +194,7 @@ public class ErrorRecordService {
         errorRecord.title = request.title();
         errorRecord.language = request.language();
         errorRecord.framework = request.framework();
+        errorRecord.otherMemo = request.otherMemo();
         errorRecord.details = details;
         syncLegacyFields(errorRecord);
         return errorRecord;
@@ -180,6 +226,14 @@ public class ErrorRecordService {
             record.details = detailsByRecord.getOrDefault(record.id, List.of());
             syncLegacyFields(record);
         });
+        Map<Long, List<com.devlogix.attachment.dto.ImageAttachment>> imagesByRecord =
+                imageAttachmentService.listForErrors(
+                                records.get(0).userId,
+                                ids)
+                        .stream()
+                        .collect(Collectors.groupingBy(image -> image.errorRecordId));
+        records.forEach(record ->
+                record.images = imagesByRecord.getOrDefault(record.id, List.of()));
     }
 
     private void syncLegacyFields(ErrorRecord record) {

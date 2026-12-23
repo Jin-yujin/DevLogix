@@ -2,11 +2,13 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import LanguageSelect from '../components/LanguageSelect.vue'
 import { listErrors } from '../api/errors.js'
 
 const records = ref([])
 const keyword = ref('')
 const language = ref('')
+const languageExact = ref('')
 const status = ref('')
 const loading = ref(false)
 const failure = ref('')
@@ -25,13 +27,15 @@ async function load() {
   filtered.value = Boolean(
     keyword.value.trim() ||
     language.value.trim() ||
+    languageExact.value ||
     status.value
   )
 
   try {
     const items = await listErrors({
       keyword: keyword.value,
-      language: language.value,
+      language: languageExact.value ? '' : language.value,
+      languageExact: languageExact.value,
       status: status.value,
     })
 
@@ -53,6 +57,7 @@ async function load() {
 function resetFilters() {
   keyword.value = ''
   language.value = ''
+  languageExact.value = ''
   status.value = ''
   load()
 }
@@ -101,12 +106,13 @@ onBeforeUnmount(() => {
         placeholder="제목, 에러 메시지 또는 파일 경로 검색"
       />
 
-      <input
+      <LanguageSelect
         v-model="language"
         class="language-filter"
-        aria-label="프로그래밍 언어"
-        placeholder="언어 (예: Java)"
-        maxlength="50"
+        aria-label="프로그래밍 언어 필터"
+        placeholder="언어 검색 또는 입력"
+        @search="languageExact = ''"
+        @select="languageExact = $event"
       />
 
       <select

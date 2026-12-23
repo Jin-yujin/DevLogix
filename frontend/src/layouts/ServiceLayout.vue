@@ -11,6 +11,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const dismiss = ref(null)
 const trigger = ref(null)
+const profileMenuOpen = ref(false)
 const open = ref(
   typeof window !== 'undefined' && window.matchMedia('(min-width: 761px)').matches,
 )
@@ -39,10 +40,21 @@ function syncViewport(event) {
   open.value = !event.matches
 }
 function logout() {
+  profileMenuOpen.value = false
   auth.logout()
   router.replace('/login')
 }
-watch(() => route.path, closeMobileMenu)
+function closeProfileMenu() {
+  profileMenuOpen.value = false
+}
+function closeMenus() {
+  closeProfileMenu()
+  closeMenu()
+}
+watch(() => route.path, () => {
+  closeProfileMenu()
+  closeMobileMenu()
+})
 onMounted(() => {
   mobile = window.matchMedia('(max-width: 760px)')
   syncViewport(mobile)
@@ -52,7 +64,7 @@ onUnmounted(() => mobile?.removeEventListener('change', syncViewport))
 </script>
 
 <template>
-  <div class="workspace" :class="{ open }" @keydown.esc="closeMenu">
+  <div class="workspace" :class="{ open }" @keydown.esc="closeMenus">
     <div v-if="open && mobile?.matches" class="scrim" aria-hidden="true" @click="closeMenu"></div>
     <aside id="sidebar" aria-label="서비스 메뉴">
       <header>
@@ -75,11 +87,31 @@ onUnmounted(() => mobile?.removeEventListener('change', syncViewport))
         </RouterLink>
       </nav>
       <footer>
-        <span class="avatar">{{ Array.from(auth.user?.nickname || '')[0] }}</span>
-        <strong>{{ auth.user?.nickname }}</strong>
-        <button aria-label="로그아웃" title="로그아웃" class="icon-button" @click="logout">
-          <AppIcon name="logout" />
-        </button>
+        <div class="profile-menu-container">
+          <button
+            class="profile-toggle"
+            type="button"
+            aria-haspopup="menu"
+            aria-controls="profile-menu"
+            :aria-expanded="profileMenuOpen"
+            @click="profileMenuOpen = !profileMenuOpen"
+          >
+            <span class="avatar">{{ Array.from(auth.user?.nickname || '')[0] }}</span>
+            <strong>{{ auth.user?.nickname }}</strong>
+            <span class="profile-caret" aria-hidden="true">⌃</span>
+          </button>
+          <div v-if="profileMenuOpen" id="profile-menu" class="profile-menu" role="menu">
+            <RouterLink to="/mypage" role="menuitem" @click="closeProfileMenu">
+              <AppIcon name="user" /> 마이페이지
+            </RouterLink>
+            <RouterLink to="/password-change" role="menuitem" @click="closeProfileMenu">
+              <AppIcon name="lock" /> 비밀번호 변경
+            </RouterLink>
+            <button type="button" role="menuitem" @click="logout">
+              <AppIcon name="logout" /> 로그아웃
+            </button>
+          </div>
+        </div>
       </footer>
     </aside>
     <main>

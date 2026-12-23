@@ -12,9 +12,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -45,6 +47,24 @@ public class ErrorRecordController {
         return ApiResponse.success("에러 등록 성공", service.create(userId, request));
     }
 
+    @Operation(summary = "이미지와 함께 에러 등록", operationId = "errorCreateWithImages",
+            description = "기존 에러 등록과 같은 필드에 JPEG, PNG 또는 WebP 이미지(최대 5장)를 같은 DB 트랜잭션으로 저장합니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "에러와 이미지 저장 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @PostMapping(path = "/with-images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ErrorRecord> createWithImages(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestPart("request") ErrorRequest request,
+            @RequestPart(value = "images", required = false) List<MultipartFile> images) {
+        Long userId = Long.valueOf(jwt.getSubject());
+        return ApiResponse.success("에러 등록 성공", service.create(userId, request, images));
+    }
+
     @Operation(summary = "에러 목록 조회", operationId = "errorFindAll",
             description = "본인 기록을 최신순으로 조회합니다. 선택 조건은 모두 함께 적용됩니다.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
@@ -60,10 +80,13 @@ public class ErrorRecordController {
             @RequestParam(required = false) String keyword,
             @Parameter(description = "언어 대소문자 무시 부분 검색. 앞뒤 공백은 제거하며 빈 값은 전체 언어를 조회합니다.")
             @RequestParam(required = false) String language,
+            @Parameter(description = "선택한 언어의 전체 문자열 정확 일치 필터. 지정하면 자유 입력 language보다 우선합니다.")
+            @RequestParam(required = false) String languageExact,
             @Parameter(description = "해결 상태", schema = @Schema(allowableValues = {"SOLVED", "UNSOLVED"}))
             @RequestParam(required = false) String status) {
         Long userId = Long.valueOf(jwt.getSubject());
-        return ApiResponse.success("에러 목록 조회 성공", service.findAll(userId, keyword, language, status));
+        return ApiResponse.success("에러 목록 조회 성공",
+                service.findAll(userId, keyword, language, status, languageExact));
     }
 
     @Operation(summary = "에러 상세 조회", operationId = "errorFindById",
@@ -101,6 +124,28 @@ public class ErrorRecordController {
             @Valid @RequestBody ErrorRequest request) {
         Long userId = Long.valueOf(jwt.getSubject());
         return ApiResponse.success("에러 수정 성공", service.update(id, userId, request));
+    }
+
+    @Operation(summary = "이미지와 함께 에러 수정", operationId = "errorUpdateWithImages",
+            description = "유지할 이미지 ID와 새 이미지를 지정합니다. 저장은 에러 본문과 같은 DB 트랜잭션으로 처리됩니다.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "에러와 이미지 수정 성공", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            ref = "#/components/responses/INVALID_INPUT")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+            ref = "#/components/responses/UNAUTHORIZED")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            ref = "#/components/responses/ERROR_RECORD_NOT_FOUND")
+    @PutMapping(path = "/{id}/with-images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<ErrorRecord> updateWithImages(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "본인 에러 기록 ID (양의 정수)", example = "17") @PathVariable Long id,
+            @Valid @RequestPart("request") ErrorRequest request,
+            @RequestPart(value = "keepImageIds", required = false) List<Long> keepImageIds,
+            @RequestPart(value = "images", required = false) List<MultipartFile> images) {
+        Long userId = Long.valueOf(jwt.getSubject());
+        return ApiResponse.success("에러 수정 성공",
+                service.updateWithImages(id, userId, request, keepImageIds, images));
     }
 
     @Operation(summary = "에러 삭제", operationId = "errorDelete",

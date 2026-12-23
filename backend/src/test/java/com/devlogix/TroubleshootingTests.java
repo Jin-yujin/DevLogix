@@ -29,7 +29,8 @@ class TroubleshootingTests extends AuthTestConfig {
     private static final String ERROR = "/api/errors/101/troubleshootings";
     private static final String BODY = """
             {"title":"재시도 제한","improvementReason":"중복 방지","resolutionNote":"로그 확인",
-             "originalCode":"  before();","improvedCode":"  after();","improvementEffect":"호출 감소"}
+             "originalCode":"  before();","improvedCode":"  after();","improvementEffect":"호출 감소",
+             "otherMemo":"추가 메모"}
             """;
 
     @Autowired MockMvc mvc;
@@ -70,13 +71,15 @@ class TroubleshootingTests extends AuthTestConfig {
         mvc.perform(get(path).header("Authorization", owner)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.originalCode").value("  before();"))
                 .andExpect(jsonPath("$.data.improvedCode").value("  after();"))
-                .andExpect(jsonPath("$.data.improvementReason").value("중복 방지"));
+                .andExpect(jsonPath("$.data.improvementReason").value("중복 방지"))
+                .andExpect(jsonPath("$.data.otherMemo").value("추가 메모"));
         setFavorite(path, true);
         mvc.perform(body(put(path), """
-                {"title":"수정","improvementReason":"WHY","errorRecordId":102,"userId":102,
+                {"title":"수정","improvementReason":"WHY","otherMemo":"수정 메모","errorRecordId":102,"userId":102,
                  "isFavorite":false,"createdAt":"2000-01-01"}
                 """).header("Authorization", owner))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.title").value("수정"))
+                .andExpect(jsonPath("$.data.otherMemo").value("수정 메모"))
                 .andExpect(jsonPath("$.data.errorRecordId").value(101))
                 .andExpect(jsonPath("$.data.isFavorite").value(true));
         mvc.perform(delete(path).header("Authorization", owner)).andExpect(status().isOk());
@@ -141,7 +144,8 @@ class TroubleshootingTests extends AuthTestConfig {
         for (var data : new Object[]{Map.of(), Map.of("title", " ", "improvementReason", "why"),
                 Map.of("title", "title", "improvementReason", "  "),
                 Map.of("title", "a".repeat(201), "improvementReason", "why"),
-                Map.of("title", "title", "improvementReason", "가".repeat(21846))}) {
+        Map.of("title", "title", "improvementReason", "가".repeat(21846)),
+        Map.of("title", "title", "improvementReason", "why", "otherMemo", "😀".repeat(5001))}) {
             mvc.perform(body(post(ERROR), json.writeValueAsString(data)).header("Authorization", owner))
                     .andExpect(status().isBadRequest());
         }

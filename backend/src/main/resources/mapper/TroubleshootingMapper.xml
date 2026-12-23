@@ -8,9 +8,9 @@
     <insert id="insert" useGeneratedKeys="true" keyProperty="item.id" keyColumn="id">
         INSERT INTO troubleshootings
             (error_record_id, title, resolution_note, original_code, improved_code,
-             improvement_reason, improvement_effect)
+             improvement_reason, improvement_effect, other_memo)
         SELECT id, #{body.title}, #{body.resolutionNote}, #{body.originalCode}, #{body.improvedCode},
-               #{body.improvementReason}, #{body.improvementEffect}
+               #{body.improvementReason}, #{body.improvementEffect}, #{body.otherMemo}
         FROM error_records
         WHERE id = #{item.errorRecordId} AND user_id = #{userId}
     </insert>
@@ -46,7 +46,8 @@
         UPDATE troubleshootings
         SET title = #{body.title}, resolution_note = #{body.resolutionNote},
             original_code = #{body.originalCode}, improved_code = #{body.improvedCode},
-            improvement_reason = #{body.improvementReason}, improvement_effect = #{body.improvementEffect}
+            improvement_reason = #{body.improvementReason}, improvement_effect = #{body.improvementEffect},
+            other_memo = #{body.otherMemo}
         <include refid="ownedRow"/>
     </update>
 

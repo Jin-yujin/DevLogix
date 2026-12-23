@@ -22,6 +22,7 @@ test('회원 인증과 라우팅', async (t) => {
   const { default: router } = await vite.ssrLoadModule('/src/router/index.js')
   const { useAuthStore } = await vite.ssrLoadModule('/src/stores/auth.js')
   const { default: api, configureAuth } = await vite.ssrLoadModule('/src/api/axios.js')
+  const { changePassword } = await vite.ssrLoadModule('/src/api/auth.js')
   const freshStore = () => {
     setActivePinia(createPinia())
     return useAuthStore()
@@ -29,7 +30,7 @@ test('회원 인증과 라우팅', async (t) => {
   let auth = freshStore()
   const { default: App } = await vite.ssrLoadModule('/src/App.vue')
   const render = async () => renderToString(createSSRApp(App).use(router))
-  const profile = { id: 1, email: 'member@example.com', nickname: 'Developer' }
+  let profile = { id: 1, email: 'member@example.com', nickname: 'Developer' }
   const password = randomUUID()
   const token = randomUUID()
   const credentials = { email: profile.email, password }
@@ -43,9 +44,20 @@ test('회원 인증과 라우팅', async (t) => {
     requests++
     const { url, method, headers, data } = config
     assert.equal(config.baseURL, '/api')
-    if (url === '/users/me') {
-      assert.equal(method, 'get')
+    if (url === '/users/me' && method === 'get') {
       assert.equal(headers.get('Authorization'), 'Bearer ' + token)
+    } else if (url === '/users/me' && method === 'put') {
+      assert.equal(headers.get('Authorization'), 'Bearer ' + token)
+      assert.deepEqual(JSON.parse(data), { nickname: 'Updated Developer' })
+      profile = { ...profile, nickname: 'Updated Developer' }
+    } else if (url === '/users/me/password') {
+      assert.equal(method, 'post')
+      assert.equal(headers.get('Authorization'), 'Bearer ' + token)
+      assert.deepEqual(JSON.parse(data), {
+        currentPassword: password,
+        newPassword: 'new-password',
+        confirmation: 'new-password',
+      })
     } else {
       assert.equal(method, 'post')
       assert.equal(headers.has('Authorization'), false)
@@ -59,12 +71,16 @@ test('회원 인증과 라우팅', async (t) => {
       '/auth/login': { accessToken: token },
       '/auth/signup': null,
       '/users/me': profile,
+      '/users/me/password': null,
     }
     assert.ok(Object.hasOwn(payload, url))
     return { config, status, data: { success: true, data: payload[url] } }
   }
 
   await t.test('보호 경로 차단과 404', async () => {
+    assert.equal(router.resolve('/mypage').meta.title, '마이페이지')
+    assert.equal(router.resolve('/password-change').meta.title, '비밀번호 변경')
+    assert.equal(router.resolve('/reports/error/17').meta.title, '보고서 인쇄 / PDF 저장')
     await router.push('/favorites')
     assert.equal(router.currentRoute.value.path, '/login')
     assert.equal(auth.initialized, true)
@@ -114,6 +130,27 @@ test('회원 인증과 라우팅', async (t) => {
     assert.equal(router.currentRoute.value.path, '/login')
     assert.equal(storage.size, 0)
     assert.equal(auth.isAuthenticated, false)
+  })
+  await t.test('닉네임 갱신과 비밀번호 변경 요청', async () => {
+    status = 200
+    await auth.login(credentials)
+    await auth.updateNickname('Updated Developer')
+    assert.equal(auth.user.nickname, 'Updated Developer')
+    await changePassword({
+      currentPassword: password,
+      newPassword: 'new-password',
+      confirmation: 'new-password',
+    })
+    status = 400
+    await assert.rejects(
+      changePassword({
+        currentPassword: password,
+        newPassword: 'new-password',
+        confirmation: 'new-password',
+      }),
+      { status: 400 },
+    )
+    assert.equal(auth.isAuthenticated, true)
   })
   await t.test('로그아웃 후 사용자와 저장 토큰 제거', async () => {
     status = 200

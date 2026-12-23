@@ -15,6 +15,9 @@ import ErrorList from '../views/ErrorList.vue'
 import ErrorForm from '../views/ErrorForm.vue'
 import ErrorDetail from '../views/ErrorDetail.vue'
 import DashboardView from '../views/DashboardView.vue'
+import MyPageView from '../views/MyPageView.vue'
+import PasswordChangeView from '../views/PasswordChangeView.vue'
+import PrintReportView from '../views/PrintReportView.vue'
 
 import { pages } from './pages'
 
@@ -65,6 +68,22 @@ const router = createRouter({
               : undefined,
           meta: page,
         })),
+
+        {
+          path: 'mypage',
+          component: MyPageView,
+          meta: { title: '마이페이지' },
+        },
+        {
+          path: 'password-change',
+          component: PasswordChangeView,
+          meta: { title: '비밀번호 변경' },
+        },
+        {
+          path: 'reports/:kind/:id',
+          component: PrintReportView,
+          meta: { title: '보고서 인쇄 / PDF 저장' },
+        },
 
         // 에러 등록
         {

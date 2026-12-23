@@ -20,22 +20,35 @@
 
 | 메서드 | 경로 | 성공 | 동작 |
 |---|---|---|---|
+| GET | `/api/users/me` | 200 | 본인 공개 프로필 및 가입 일시 |
+| PUT | `/api/users/me` | 200 | 본인 닉네임 변경 |
+| POST | `/api/users/me/password` | 200 | 현재 비밀번호 검증, 비밀번호 변경 및 기존 JWT 무효화 |
 | POST | `/api/errors` | 201 | 미해결 에러 등록 |
+| POST | `/api/errors/with-images` | 201 | 이미지 첨부 포함 에러 등록 |
 | GET | `/api/errors` | 200 | 본인 에러 목록, 최신순 |
 | GET | `/api/errors/{id}` | 200 | 에러 상세 |
 | PUT | `/api/errors/{id}` | 200 | 편집 필드 전체 교체, 해결 상태 유지 |
+| PUT | `/api/errors/{id}/with-images` | 200 | 에러 및 첨부 이미지 수정 |
 | DELETE | `/api/errors/{id}` | 200 | 삭제 후 data는 null |
 | PATCH | `/api/errors/{id}/status` | 200 | 해결 상태만 변경 |
 | POST | `/api/errors/{id}/analyze` | 201 | 본문 없이 분석 또는 재분석 후 한 건 저장 |
 | GET | `/api/errors/{id}/analyses` | 200 | 본인 에러의 분석 이력, 최신순 |
+| POST, GET | `/api/errors/{errorId}/troubleshootings` | 201 / 200 | 에러에 트러블슈팅 등록 / 목록 |
 | POST | `/api/errors/{errorId}/troubleshootings/improvement-analysis` | 200 | 저장 전 코드 개선 효과 분석, 분석 결과는 미저장 |
+| POST | `/api/errors/{errorId}/troubleshootings/with-images` | 201 | 이미지 첨부 포함 트러블슈팅 등록 |
+| PUT | `/api/troubleshootings/{id}/with-images` | 200 | 트러블슈팅 및 첨부 이미지 수정 |
+| GET | `/api/troubleshootings` | 200 | 본인 트러블슈팅 목록 |
+| GET | `/api/troubleshootings/favorites` | 200 | 본인 즐겨찾기 목록 |
+| GET, PUT, DELETE | `/api/troubleshootings/{id}` | 200 | 트러블슈팅 상세 / 수정 / 삭제 |
+| PATCH | `/api/troubleshootings/{id}/favorite` | 200 | 즐겨찾기 등록·해제 |
+| GET | `/api/images/{id}` | 200 | 인증된 소유자 이미지 조회 |
 | GET | `/api/dashboard?days=30` | 200 | 본인 에러·트러블슈팅·즐겨찾기 통계 |
 
 경로의 id는 양의 에러 기록 ID입니다. 이전 팀원 브랜치의 최상위 객체·배열 응답은 공통 형식으로 감쌌습니다. 삭제는 본문이 없는 204에서 공통 본문이 있는 200으로 바뀌었습니다. Axios의 `response.data`가 공통 응답이며 실제 값은 `response.data.data`입니다.
 
 ### 등록과 수정
 
-POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 사용할 수 없습니다. title은 200자, language는 50자, 선택 항목 framework는 100자까지입니다. 상세는 1~10개이며 각 `errorMessage`가 필수입니다. 선택 `filePath`는 최대 500자, `codeSnippet`은 UTF-8 기준 최대 65,535바이트입니다. 상세 전체 입력은 262,144바이트 이내입니다. PUT에서 생략한 선택 필드는 null이 됩니다.
+POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 사용할 수 없습니다. title은 200자, language는 50자, 선택 항목 framework는 100자까지입니다. 선택 `otherMemo`는 최대 5,000자입니다. 상세는 1~10개이며 각 `errorMessage`가 필수입니다. 선택 `filePath`는 최대 500자, `codeSnippet`은 UTF-8 기준 최대 65,535바이트입니다. 상세 전체 입력은 262,144바이트 이내입니다. PUT에서 생략한 선택 필드는 null이 됩니다.
 
 ```json
 {
@@ -53,7 +66,8 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
       "errorMessage": "검색 결과가 비어 있습니다.",
       "codeSnippet": "return response.data"
     }
-  ]
+  ],
+  "otherMemo": "재현 환경과 추가 관찰"
 }
 ```
 
@@ -90,14 +104,14 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
 
 ### 목록·상태·삭제
 
-- `GET /api/errors?keyword=undefined&language=JavaScript&status=UNSOLVED`에서 세 조건은 모두 선택이며 동시에 적용합니다. keyword는 앞뒤 공백을 제거한 뒤 제목, 언어, 프레임워크, 기존 에러 메시지, 모든 상세의 에러 메시지 및 파일 경로를 대소문자 구분 없이 부분 검색합니다. 자유 입력 language도 앞뒤 공백을 제거한 대소문자 무시 부분 검색이며 빈 값은 필터를 생략한 것과 같습니다. status는 정확한 상태 일치입니다. `EXISTS`를 사용해 여러 상세가 일치해도 부모 에러는 한 번만 반환됩니다. %와 _는 와일드카드입니다. 필터를 해제할 때는 해당 파라미터를 생략합니다.
+- `GET /api/errors?keyword=undefined&language=JavaScript&status=UNSOLVED`에서 조건은 함께 적용합니다. keyword는 제목, 언어, 프레임워크, 기존 에러 메시지, 모든 상세 메시지·경로에서 대소문자 무시 부분 검색합니다. 자유 입력 `language`는 앞뒤 공백 제거 후 대소문자 무시 부분 검색이며, 검색형 선택 UI의 `languageExact`는 정확 일치이고 `languageExact`가 우선합니다. `EXISTS`로 상세가 여러 개 일치해도 부모 에러는 한 번만 반환됩니다. 상태는 정확 일치입니다.
 - 목록의 data는 에러 객체 배열입니다. 페이지네이션은 없으며 결과가 없으면 `{"success":true,"message":"에러 목록 조회 성공","data":[]}`입니다.
 - `PATCH /api/errors/17/status` 본문은 `{"status":"SOLVED"}` 또는 `{"status":"UNSOLVED"}`입니다. AI 분석은 상태를 바꾸지 않습니다. 신규 트러블슈팅 작성 화면에서 체크한 경우 트러블슈팅 저장 성공 후 기존 상태 API로 연결 에러를 `SOLVED`로 변경합니다. 이미 `SOLVED`이면 요청을 생략합니다. 트러블슈팅 저장 실패 시 상태 변경은 요청하지 않으며, 상태 변경만 실패한 경우 저장된 트러블슈팅을 중복 생성하지 않고 상태 변경만 재시도합니다. 수정 화면에는 이 옵션이 없습니다.
 - **삭제 전에 연결된 AI 이력과 트러블슈팅, 즐겨찾기도 모두 사라진다는 확인창을 표시하세요.** 기존 외래키의 ON DELETE CASCADE가 적용됩니다. 성공 응답은 `{"success":true,"message":"에러 삭제 성공","data":null}`입니다.
 
 ### AI 분석
 
-`POST /api/errors/17/analyze`에는 요청 본문이 없습니다. 저장된 제목, 언어, 프레임워크와 모든 파일별 상세(파일 경로, 메시지, 코드)를 저장 순서대로 GMS로 전송합니다. 프롬프트는 각 파일의 역할과 에러 위치, 근거에 기반한 데이터 흐름·의존 관계, 근본 원인과 파생 오류를 구분하고 가능한 수정 파일을 설명하도록 요청합니다. 확인되지 않은 관계는 추정으로 표시하고 실제 실행·측정 사실을 생성하지 않도록 제한합니다. 사전에 개인정보와 비밀값을 직접 제거하세요. 서버의 일부 패턴 검사는 모든 민감정보를 탐지하지 못합니다. 분석은 명시적인 버튼 클릭으로만 실행하고 자동 재시도하지 않습니다. 매번 비용이 발생할 수 있습니다.
+`POST /api/errors/17/analyze`에는 요청 본문이 없습니다. 저장된 제목, 언어, 프레임워크와 모든 파일별 상세(파일 경로, 메시지, 코드)를 저장 순서대로 GMS로 전송합니다. 이미지 원본은 전송하지 않습니다. 프롬프트는 각 파일 역할과 에러 위치, 근거 기반 데이터 흐름·의존 관계, 근본 원인과 파생 오류를 구분하고 가능한 수정 파일을 설명하도록 요청합니다. 확인되지 않은 관계는 추정으로 표시하고 실제 실행·측정 사실을 생성하지 않도록 제한합니다. 사전에 개인정보와 비밀값을 직접 제거하세요. 분석은 명시적인 버튼 클릭으로만 실행하고 자동 재시도하지 않습니다.
 
 ```json
 {
@@ -163,9 +177,29 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
 | 404 | 에러가 없거나 다른 사용자 기록입니다. 목록으로 돌아가도록 안내합니다. |
 | 502 | GMS 키·모델 설정, 통신, 응답 형식 오류 등으로 분석 실패. 기존 Axios는 5xx 메시지를 일반화하므로 error.status로 구분합니다. |
 
+### 프로필과 비밀번호 변경
+
+`GET /api/users/me`는 `id`, `email`, `nickname`, `createdAt`을 반환합니다. `PUT /api/users/me`는 `{"nickname":"Developer"}` 형식으로 본인 닉네임을 변경하고 최신 프로필을 반환합니다. 이메일은 로그인 식별자이므로 변경하지 않습니다.
+
+`POST /api/users/me/password`는 아래 필드를 받습니다.
+
+```json
+{
+  "currentPassword": "현재 비밀번호",
+  "newPassword": "새 비밀번호",
+  "confirmation": "새 비밀번호"
+}
+```
+
+서버는 BCrypt로 현재 비밀번호를 검증하고 확인값, 기존 비밀번호 재사용 여부 및 UTF-8 72바이트 제한을 확인합니다. 잘못된 현재 비밀번호는 400이며 사용자 세션을 무효화하지 않습니다. 성공하면 DB의 `token_version`을 증가시키고 JWT decoder가 매 인증 요청에서 토큰 버전을 검사하므로 변경 전 해당 사용자의 토큰은 거부됩니다. 성공한 프론트엔드는 로그아웃하고 다시 로그인합니다. 반복 실패 시도에 대한 분산 rate limiter는 아직 적용하지 않았습니다.
+
+### 이미지 및 기타 메모
+
+이미지 변경 API는 기존 JSON 요청 경로를 유지하며 `with-images` 경로에서 multipart를 사용합니다. 각 multipart 요청에는 JSON Blob `request`, 반복 가능한 `images`, 보존할 기존 이미지 ID의 JSON Blob `keepImageIds`를 보냅니다. 서버는 JPEG/PNG/WebP 실제 형식과 확장자를 검사하며 기록당 5장, 장당 5MB까지 허용합니다. 이미지는 DB BLOB으로 저장되고 `GET /api/images/{id}`는 인증 후 소유자 기록의 이미지인지 확인합니다. SVG 및 기타 형식은 허용하지 않으며 이미지 원본은 GMS에 보내지 않습니다. `otherMemo`는 에러 및 트러블슈팅에 선택적으로 저장하며 5,000자까지입니다.
+
 ## 3. 대시보드 집계
 
-`days`는 1~90이며 기본값은 30입니다. 기간별 집계는 조회 기간의 모든 날짜를 포함하고 데이터가 없는 날은 0으로 반환합니다. 해결률은 전체 에러 중 해결된 에러의 비율을 소수점 첫째 자리까지 계산하며, 에러가 없으면 0입니다.
+`days`는 1~90이며 기본값은 30입니다. 일별 에러/트러블슈팅은 기간의 모든 날짜를 포함하고 데이터가 없는 날은 0으로 반환합니다. 기간 비교는 같은 길이의 직전 기간을 사용하고, 직전 값이 0이면 변화율은 null입니다. 해결률은 전체 에러 중 해결된 에러의 비율이며 에러가 없으면 0입니다. AI 활용률 및 트러블슈팅 작성률은 하위 행이 아니라 해당 기록이 하나 이상 있는 distinct 부모 에러 / 전체 부모 에러를 기준으로 합니다. 기술 통계와 목록은 전체 기간을 사용하고 기간별 활동만 `days` 범위에 제한합니다.
 
 ```json
 {
@@ -178,13 +212,32 @@ POST와 PUT은 같은 JSON 본문을 받습니다. 필수 항목은 공백만 �
     "unsolvedErrors": 1,
     "resolutionRate": 66.7,
     "favoriteCount": 1,
-    "languageStats": [{"language": "Java", "count": 2}],
-    "dailyStats": [{"date": "2026-12-22", "count": 1}]
+    "errorsWithTroubleshooting": 1,
+    "troubleshootingRate": 33.3,
+    "errorsWithAiAnalysis": 2,
+    "aiAnalysisRate": 66.7,
+    "languageStats": [{"language": "Java", "count": 2, "solvedCount": 1, "unsolvedCount": 1, "resolutionRate": 50.0}],
+    "frameworkStats": [{"framework": "Spring", "count": 1}],
+    "dailyStats": [{"date": "2026-12-22", "count": 1}],
+    "dailyTroubleshootingStats": [{"date": "2026-12-22", "count": 1}],
+    "periodChanges": {
+      "currentErrorCount": 1, "previousErrorCount": 0, "errorCountChange": 1,
+      "errorChangePercent": null, "currentTroubleshootingCount": 1,
+      "previousTroubleshootingCount": 0, "troubleshootingCountChange": 1,
+      "troubleshootingChangePercent": null
+    },
+    "oldestUnresolvedErrors": [],
+    "recentUnresolvedErrors": [],
+    "recentErrors": [],
+    "recentTroubleshootings": [],
+    "recentAiAnalyses": [],
+    "favoriteTroubleshootings": [],
+    "recommendations": []
   }
 }
 ```
 
-`favoriteCount`는 해당 사용자의 에러에 연결된 즐겨찾기 트러블슈팅 수입니다. 언어별 통계는 전체 에러 기록 기준이고 기간별 통계만 요청 기간으로 제한됩니다.
+`favoriteCount`는 본인 즐겨찾기 트러블슈팅 수입니다. 해결 완료 건수, 에러 수, 트러블슈팅 수, 즐겨찾기 수와 기술 통계는 전체 기간 기준이며 일별 추이와 비교만 요청 기간입니다. 평균 해결 시간 등 실제 스키마로 계산할 수 없는 지표는 제공하지 않습니다.
 
 ## 4. Vue 화면 및 API 연결
 
@@ -204,7 +257,9 @@ export async function analyzeError(id) {
 }
 ```
 
-현재 `frontend/src/router/index.js`는 보호된 ServiceLayout 아래에서 대시보드, 에러 목록·작성·상세·수정, 트러블슈팅 목록·작성·상세·수정, 즐겨찾기 화면을 연결합니다. 이 화면들은 실제 구현되어 있으며 Placeholder 화면이 아닙니다. 미구현 메뉴나 잘못된 URL은 안내 화면으로 연결됩니다.
+현재 `frontend/src/router/index.js`는 보호된 ServiceLayout 아래에서 대시보드, 에러·트러블슈팅 CRUD, 즐겨찾기, 마이페이지, 비밀번호 변경, 보고서 인쇄 화면을 연결합니다. 프로필 메뉴에는 마이페이지, 비밀번호 변경, 로그아웃이 있습니다.
+
+상세 화면의 Markdown 내보내기는 이미지가 없으면 UTF-8 `.md`를, 이미지가 있으면 상대 경로 이미지 파일을 포함한 `.zip`을 다운로드합니다. 코드에는 내용과 겹치지 않는 Markdown fence를 사용합니다. PDF 보고서는 A4 인쇄 레이아웃으로 표시되며 브라우저 인쇄 기능에서 **PDF로 저장**을 선택합니다. 서버가 PDF를 직접 생성하는 방식이 아님을 인쇄 화면에 안내합니다.
 
 각 API 모듈은 공통 응답의 `response.data.data`를 반환합니다. 에러 상세에서 `recordsForError(errorId)`를 조회하고 작성 화면으로 이동하면 query의 `errorId`가 해당 에러에 고정됩니다. 트러블슈팅 목록의 검색은 현재 내려받은 사용자 기록에서 제목, 에러 제목, 언어, 프레임워크, WHY를 대상으로 수행합니다.
 

@@ -39,11 +39,14 @@ export function validateErrorForm(form) {
   if (form.title.length > 200) return '제목은 200자 이내로 입력해 주세요.'
   if (form.language.length > 50) return '언어는 50자 이내로 입력해 주세요.'
   if (form.framework.length > 100) return '프레임워크는 100자 이내로 입력해 주세요.'
+  if (Array.from(form.otherMemo || '').length > 5000)
+    return '기타 메모는 5,000자 이내로 입력해 주세요.'
   if (!form.details.length) return '에러 상세 정보를 1개 이상 입력해 주세요.'
   if (form.details.length > MAX_ERROR_DETAILS)
     return '에러 상세 정보는 10개까지 입력할 수 있습니다.'
 
-  let totalBytes = utf8Bytes(form.title + form.language + form.framework)
+  let totalBytes =
+    utf8Bytes(form.title + form.language + form.framework + (form.otherMemo || ''))
   for (let index = 0; index < form.details.length; index++) {
     const detail = form.details[index]
     if (!detail.errorMessage.trim())
@@ -70,7 +73,7 @@ export function errorRequestBody(form) {
     codeSnippet: detail.codeSnippet || null,
   }))
   const first = details[0]
-  return {
+  const body = {
     title: form.title,
     language: form.language,
     framework: form.framework || null,
@@ -78,4 +81,6 @@ export function errorRequestBody(form) {
     codeSnippet: first.codeSnippet,
     details,
   }
+  if (form.otherMemo !== undefined) body.otherMemo = form.otherMemo || null
+  return body
 }

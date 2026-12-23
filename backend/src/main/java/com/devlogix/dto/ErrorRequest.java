@@ -30,7 +30,10 @@ public record ErrorRequest(
 
         @Schema(description = "에러 상세 목록. 1~10개이며 배열 순서대로 저장합니다.")
         @Size(max = 10, message = "에러 상세 정보는 10개까지 입력할 수 있습니다.")
-        List<@jakarta.validation.Valid ErrorDetailRequest> details
+        List<@jakarta.validation.Valid ErrorDetailRequest> details,
+
+        @Schema(description = "선택 기타 메모 · 최대 5,000자", maxLength = 5000)
+        String otherMemo
 ) {
     public static final int MAX_DETAILS = 10;
     public static final int MAX_FIELD_BYTES = 65535;
@@ -47,7 +50,11 @@ public record ErrorRequest(
     @Schema(hidden = true)
     @AssertTrue(message = "상세별 메시지와 코드는 각각 65,535바이트, 전체 입력은 262,144바이트까지 입력할 수 있습니다.")
     public boolean isTextWithinLimit() {
+        if (otherMemo != null && otherMemo.codePointCount(0, otherMemo.length()) > 5000) {
+            return false;
+        }
         long total = bytes(title) + bytes(language) + bytes(framework);
+        total += bytes(otherMemo);
         if (details == null) {
             return bytes(errorMessage) <= MAX_FIELD_BYTES
                     && bytes(codeSnippet) <= MAX_FIELD_BYTES

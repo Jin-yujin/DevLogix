@@ -12,9 +12,9 @@ public interface ErrorRecordMapper {
     // 1. 에러 등록
     @Insert("""
         INSERT INTO error_records
-        (user_id, title, language, framework, error_message, code_snippet)
+        (user_id, title, language, framework, error_message, code_snippet, other_memo)
         VALUES
-        (#{userId}, #{title}, #{language}, #{framework}, #{errorMessage}, #{codeSnippet})
+        (#{userId}, #{title}, #{language}, #{framework}, #{errorMessage}, #{codeSnippet}, #{otherMemo})
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ErrorRecord errorRecord);
@@ -44,9 +44,14 @@ public interface ErrorRecordMapper {
             )
         </if>
 
-        <if test="language != null and language != ''">
-            AND LOWER(e.language) LIKE CONCAT('%', LOWER(#{language}), '%')
-        </if>
+        <choose>
+            <when test="languageExact != null and languageExact != ''">
+                AND e.language = #{languageExact}
+            </when>
+            <when test="language != null and language != ''">
+                AND LOWER(e.language) LIKE CONCAT('%', LOWER(#{language}), '%')
+            </when>
+        </choose>
 
         <if test="status != null and status != ''">
             AND e.status = #{status}
@@ -59,7 +64,8 @@ public interface ErrorRecordMapper {
             @Param("userId") Long userId,
             @Param("keyword") String keyword,
             @Param("language") String language,
-            @Param("status") String status
+            @Param("status") String status,
+            @Param("languageExact") String languageExact
     );
 
     // 3. 에러 상세 조회
@@ -81,7 +87,8 @@ public interface ErrorRecordMapper {
             language = #{language},
             framework = #{framework},
             error_message = #{errorMessage},
-            code_snippet = #{codeSnippet}
+            code_snippet = #{codeSnippet},
+            other_memo = #{otherMemo}
         WHERE id = #{id}
         AND user_id = #{userId}
         """)

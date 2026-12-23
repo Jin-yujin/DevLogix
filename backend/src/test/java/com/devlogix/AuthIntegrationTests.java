@@ -94,12 +94,67 @@ class AuthIntegrationTests extends AuthTestConfig {
                 .andExpect(jsonPath("$.data.id").isNumber())
                 .andExpect(jsonPath("$.data.email").value(email))
                 .andExpect(jsonPath("$.data.nickname").value("개발자"))
+                .andExpect(jsonPath("$.data.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.data.password").doesNotExist());
         int start = token.lastIndexOf('.') + 1;
         String tampered = token.substring(0, start) + (token.charAt(start) == 'A' ? 'B' : 'A')
                 + token.substring(start + 1);
         me(tampered).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("유효하지 않은 토큰입니다."));
+    }
+
+    @Test
+    void nicknameUpdateUsesAuthenticatedUser() throws Exception {
+        signup().andExpect(status().isCreated());
+        var result = login(password).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(result.getResponse().getContentAsByteArray()).at("/data/accessToken").asString();
+
+        mvc.perform(put("/api/users/me").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"nickname":"  새 닉네임  "}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.nickname").value("새 닉네임"));
+    }
+
+    @Test
+    void passwordChangeInvalidatesOldJwtAndAllowsNewLogin() throws Exception {
+        signup().andExpect(status().isCreated());
+        var result = login(password).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(result.getResponse().getContentAsByteArray()).at("/data/accessToken").asString();
+        String newPassword = UUID.randomUUID().toString();
+
+        mvc.perform(post("/api/users/me/password").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"%s","newPassword":"%s","confirmation":"%s"}
+                                """.formatted(password, newPassword, newPassword)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        me(token).andExpect(status().isUnauthorized());
+        login(password).andExpect(status().isUnauthorized());
+        login(newPassword).andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordChangeRejectsWrongCurrentAndUnchangedPassword() throws Exception {
+        signup().andExpect(status().isCreated());
+        var result = login(password).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(result.getResponse().getContentAsByteArray()).at("/data/accessToken").asString();
+        String newPassword = UUID.randomUUID().toString();
+
+        mvc.perform(post("/api/users/me/password").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"wrong","newPassword":"%s","confirmation":"%s"}
+                                """.formatted(newPassword, newPassword)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("현재 비밀번호가 올바르지 않습니다."));
+
+        mvc.perform(post("/api/users/me/password").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"%s","newPassword":"%s","confirmation":"%s"}
+                                """.formatted(password, password, password)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
+import ImageAttachments from '../components/ImageAttachments.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js'
 import { textFields, validateRecord } from '../components/troubleshooting/fields'
 import {
@@ -25,6 +26,7 @@ const statusFailure = ref('')
 const form = reactive({
   title: '',
   ...Object.fromEntries(Object.keys(textFields).map((key) => [key, ''])),
+  otherMemo: '',
 })
 const errors = ref({})
 const loading = ref(true)
@@ -37,12 +39,24 @@ const analysisResult = ref(null)
 const analysisSnapshot = ref('')
 const analysisNotice = ref('')
 const editor = ref(null)
+const existingImages = ref([])
+const initialImageIds = ref([])
+const newImages = ref([])
+const imageChanges = computed(
+  () => existingImages.value.map((image) => image.id).join(',') !== initialImageIds.value.join(',')
+    || newImages.value.length > 0,
+)
 const back = id ? '/troubleshootings/' + id : '/troubleshootings'
 const selectedError = computed(
   () => options.value.find((item) => String(item.id) === String(selected.value)),
 )
 const { markClean, markSaved } = useUnsavedChanges(
-  () => ({ errorId: selected.value, ...form }),
+  () => ({
+    errorId: selected.value,
+    ...form,
+    existingImageIds: existingImages.value.map((image) => image.id),
+    newImages: newImages.value.map(({ name, size, lastModified }) => ({ name, size, lastModified })),
+  }),
   saving,
   '작성 중인 내용이 있습니다. 페이지를 이동하면 입력한 내용이 사라집니다. 이동할까요?',
 )
@@ -78,6 +92,8 @@ async function load() {
       selected.value = item.errorRecordId
       options.value = [{ id: item.errorRecordId, title: item.errorTitle }]
       for (const key of Object.keys(form)) form[key] = item[key] ?? ''
+      existingImages.value = item.images || []
+      initialImageIds.value = existingImages.value.map((image) => image.id)
     } else if (route.query.errorId !== undefined) {
       if (typeof selected.value !== 'string' || !validId(selected.value))
         throw new Error('연결할 에러 번호를 확인해 주세요.')
@@ -149,7 +165,18 @@ async function save() {
   }
   saving.value = true
   try {
-    const saved = id ? await updateRecord(id, form) : await createRecord(selected.value, form)
+    const saved = id
+      ? await updateRecord(
+        id,
+        form,
+        imageChanges.value
+          ? {
+            keepImageIds: existingImages.value.map((image) => image.id),
+            newImages: newImages.value,
+          }
+          : null,
+      )
+      : await createRecord(selected.value, form, newImages.value)
     if (id && editor.value) {
       markSaved()
       await router.replace('/troubleshootings/' + saved.id)
@@ -341,6 +368,26 @@ async function retryStatusChange() {
               {{ effectAlreadyApplied ? '이미 반영됨' : '개선 효과에 반영하기' }}
             </button>
           </section>
+          <section class="ts-panel ts-fields">
+            <h3>첨부 이미지 <span class="muted">(선택)</span></h3>
+            <ImageAttachments
+              v-model:existing-images="existingImages"
+              v-model:new-files="newImages"
+            />
+          </section>
+          <label class="ts-panel ts-fields">
+            기타 메모 <span class="muted">(선택)</span>
+            <textarea
+              v-model="form.otherMemo"
+              rows="4"
+              maxlength="5000"
+              placeholder="문제 해결 기록에 덧붙일 내용을 입력해 주세요."
+              :aria-invalid="!!errors.otherMemo"
+              @input="errors.otherMemo = ''"
+            ></textarea>
+            <small>{{ Array.from(form.otherMemo).length }} / 5,000자</small>
+            <small v-if="errors.otherMemo" role="alert">{{ errors.otherMemo }}</small>
+          </label>
         </section>
         <p v-if="saveFailure" role="alert">{{ saveFailure }}</p>
         <div class="ts-actions">

@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(100) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
     nickname VARCHAR(50) NOT NULL,
+    token_version BIGINT NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ON UPDATE CURRENT_TIMESTAMP
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS error_records (
     framework VARCHAR(100),
     error_message TEXT NOT NULL,
     code_snippet TEXT,
+    other_memo TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'UNSOLVED',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -82,6 +84,7 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
     improved_code TEXT,
     improvement_reason TEXT NOT NULL,
     improvement_effect TEXT,
+    other_memo TEXT,
     is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -91,4 +94,42 @@ CREATE TABLE IF NOT EXISTS troubleshootings (
         FOREIGN KEY (error_record_id)
         REFERENCES error_records(id)
         ON DELETE CASCADE
+);
+
+-- 6. 에러 및 트러블슈팅 이미지 (DB 백업·트랜잭션과 함께 관리)
+CREATE TABLE IF NOT EXISTS image_attachments (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    error_record_id BIGINT,
+    troubleshooting_id BIGINT,
+    file_name VARCHAR(255) NOT NULL,
+    content_type VARCHAR(100) NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+    image_data LONGBLOB NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_image_error_order
+        UNIQUE (error_record_id, sort_order),
+    CONSTRAINT uq_image_troubleshooting_order
+        UNIQUE (troubleshooting_id, sort_order),
+    CONSTRAINT fk_image_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_image_error
+        FOREIGN KEY (error_record_id)
+        REFERENCES error_records(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_image_troubleshooting
+        FOREIGN KEY (troubleshooting_id)
+        REFERENCES troubleshootings(id)
+        ON DELETE CASCADE,
+    CONSTRAINT chk_image_attachment_target
+        CHECK (
+            (error_record_id IS NOT NULL AND troubleshooting_id IS NULL)
+            OR (error_record_id IS NULL AND troubleshooting_id IS NOT NULL)
+        ),
+    CONSTRAINT chk_image_attachment_size
+        CHECK (size_bytes > 0 AND size_bytes <= 5242880)
 );
