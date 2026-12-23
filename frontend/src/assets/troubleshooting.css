@@ -162,6 +162,16 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+.ts label.solve-related-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ts label.solve-related-error input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--primary);
+}
 .ts input,
 .ts textarea,
 .ts select {

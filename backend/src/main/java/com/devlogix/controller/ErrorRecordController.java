@@ -56,8 +56,10 @@ public class ErrorRecordController {
     @GetMapping
     public ApiResponse<List<ErrorRecord>> findAll(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
-            @Parameter(description = "제목 또는 에러 메시지 부분 검색") @RequestParam(required = false) String keyword,
-            @Parameter(description = "언어 일치") @RequestParam(required = false) String language,
+            @Parameter(description = "제목, 언어, 프레임워크, 모든 에러 메시지 또는 파일 경로 부분 검색. 대소문자를 구분하지 않으며 앞뒤 공백은 제거합니다.")
+            @RequestParam(required = false) String keyword,
+            @Parameter(description = "언어 대소문자 무시 부분 검색. 앞뒤 공백은 제거하며 빈 값은 전체 언어를 조회합니다.")
+            @RequestParam(required = false) String language,
             @Parameter(description = "해결 상태", schema = @Schema(allowableValues = {"SOLVED", "UNSOLVED"}))
             @RequestParam(required = false) String status) {
         Long userId = Long.valueOf(jwt.getSubject());

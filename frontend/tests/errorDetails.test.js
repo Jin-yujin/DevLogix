@@ -9,7 +9,7 @@ import {
   validateErrorForm,
 } from '../src/components/errors/errorDetails.js'
 import api, { configureAuth } from '../src/api/axios.js'
-import { createError } from '../src/api/errors.js'
+import { createError, listErrors } from '../src/api/errors.js'
 
 configureAuth(
   () => 'error-details-test-token',
@@ -108,6 +108,31 @@ test('error creation sends detail array without changing source code formatting'
     assert.equal(sent.details.length, 1)
     assert.equal(sent.errorMessage, '첫 번째 오류')
     assert.equal(sent.details[0].codeSnippet, '  first()')
+  } finally {
+    api.defaults.adapter = previous
+  }
+})
+
+test('error-list filters trim language and omit blank language values', async () => {
+  const previous = api.defaults.adapter
+  const requests = []
+  try {
+    api.defaults.adapter = async (config) => {
+      requests.push(config.params)
+      return {
+        config,
+        status: 200,
+        data: { success: true, data: [] },
+      }
+    }
+
+    await listErrors({ keyword: ' script ', language: '  javaScript  ', status: 'UNSOLVED' })
+    await listErrors({ language: '   ' })
+
+    assert.deepEqual(requests, [
+      { keyword: 'script', language: 'javaScript', status: 'UNSOLVED' },
+      {},
+    ])
   } finally {
     api.defaults.adapter = previous
   }

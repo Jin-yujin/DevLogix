@@ -5,6 +5,8 @@ import { diffLines } from './diffLines.js'
 const props = defineProps({ before: String, after: String })
 const feedback = ref(['', ''])
 const busy = ref([false, false])
+const beforePane = ref(null)
+const afterPane = ref(null)
 const rows = computed(() => diffLines(props.before, props.after))
 const counts = computed(() =>
   rows.value.reduce(
@@ -37,6 +39,14 @@ function marker(status) {
     same: '·',
     empty: '',
   }[status]
+}
+
+function syncVertical(side) {
+  const source = side === 0 ? beforePane.value : afterPane.value
+  const target = side === 0 ? afterPane.value : beforePane.value
+  if (source && target && source.scrollTop !== target.scrollTop) {
+    target.scrollTop = source.scrollTop
+  }
 }
 
 async function copy(side) {
@@ -74,7 +84,6 @@ async function copy(side) {
 
     <div
       class="diff-scroll"
-      tabindex="0"
       role="group"
       aria-label="Before와 After 코드 줄 비교"
     >
@@ -104,23 +113,49 @@ async function copy(side) {
           <small role="status">{{ feedback[1] }}</small>
         </div>
       </div>
-      <div v-if="!rows.length" class="diff-empty">
-        비교할 코드가 없습니다.
-      </div>
-      <div v-for="(row, index) in rows" :key="index" class="diff-row">
+      <div v-if="rows.length" class="diff-columns">
         <div
-          v-for="side in [0, 1]"
-          :key="side"
-          class="diff-cell"
-          :class="'diff-cell--' + cellStatus(row, side)"
+          ref="beforePane"
+          class="diff-pane"
+          tabindex="0"
+          role="region"
+          aria-label="Before 코드"
+          @scroll.passive="syncVertical(0)"
         >
-          <span class="diff-line-number">{{ cell(row, side)?.lineNumber || '' }}</span>
-          <span class="diff-marker" aria-hidden="true">
-            {{ marker(cellStatus(row, side)) }}
-          </span>
-          <code class="diff-code">{{ cell(row, side)?.text ?? ' ' }}</code>
+          <div v-for="(row, index) in rows" :key="index" class="diff-row">
+            <div class="diff-cell" :class="'diff-cell--' + cellStatus(row, 0)">
+              <span class="diff-gutter">
+                <span class="diff-line-number">{{ cell(row, 0)?.lineNumber || '' }}</span>
+                <span class="diff-marker" aria-hidden="true">
+                  {{ marker(cellStatus(row, 0)) }}
+                </span>
+              </span>
+              <code class="diff-code">{{ cell(row, 0)?.text ?? ' ' }}</code>
+            </div>
+          </div>
+        </div>
+        <div
+          ref="afterPane"
+          class="diff-pane"
+          tabindex="0"
+          role="region"
+          aria-label="After 코드"
+          @scroll.passive="syncVertical(1)"
+        >
+          <div v-for="(row, index) in rows" :key="index" class="diff-row">
+            <div class="diff-cell" :class="'diff-cell--' + cellStatus(row, 1)">
+              <span class="diff-gutter">
+                <span class="diff-line-number">{{ cell(row, 1)?.lineNumber || '' }}</span>
+                <span class="diff-marker" aria-hidden="true">
+                  {{ marker(cellStatus(row, 1)) }}
+                </span>
+              </span>
+              <code class="diff-code">{{ cell(row, 1)?.text ?? ' ' }}</code>
+            </div>
+          </div>
         </div>
       </div>
+      <div v-else class="diff-empty">비교할 코드가 없습니다.</div>
     </div>
   </section>
 </template>
@@ -130,6 +165,7 @@ async function copy(side) {
   display: grid;
   gap: 14px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .diff-summary,
@@ -169,18 +205,25 @@ async function copy(side) {
 }
 
 .diff-headings,
-.diff-row {
+.diff-columns {
   display: grid;
-  grid-template-columns: minmax(340px, max-content) minmax(340px, max-content);
-  width: max-content;
-  min-width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.diff-headings {
+  border-bottom: 1px solid var(--border);
 }
 
 .diff-heading {
+  min-width: 0;
   min-height: 48px;
   padding: 6px 12px;
-  border: 1px solid var(--border);
   background: var(--surface);
+}
+
+.diff-heading + .diff-heading {
+  border-left: 1px solid var(--border);
 }
 
 .diff-heading h3 {
@@ -197,30 +240,39 @@ async function copy(side) {
 }
 
 .diff-scroll {
-  max-height: 560px;
-  overflow: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
+}
+
+.diff-pane {
+  max-height: 560px;
   min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.diff-pane + .diff-pane {
+  border-left: 1px solid var(--border);
 }
 
 .diff-row {
-  min-height: 27px;
+  width: max-content;
+  min-width: 100%;
 }
 
 .diff-cell {
   display: flex;
   align-items: stretch;
-  gap: 8px;
-  min-width: 0;
+  width: max-content;
+  min-width: 100%;
+  min-height: 27px;
   padding: 3px 8px;
   border-bottom: 1px solid #ffffff0a;
   font: 13px/1.6 Consolas, monospace;
-}
-
-.diff-cell + .diff-cell {
-  border-left: 1px solid var(--border);
 }
 
 .diff-cell--same,
@@ -238,6 +290,18 @@ async function copy(side) {
 
 .diff-cell--changed {
   background: #f59e0b24;
+}
+
+.diff-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-right: 8px;
+  background: inherit;
 }
 
 .diff-line-number {

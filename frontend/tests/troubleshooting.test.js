@@ -15,6 +15,7 @@ import {
   validId,
 } from '../src/api/troubleshooting.js'
 import { validateRecord, filterRecords } from '../src/components/troubleshooting/fields.js'
+import { updateErrorStatus } from '../src/api/errors.js'
 
 const token = randomUUID()
 configureAuth(
@@ -78,6 +79,16 @@ test('개선 효과 분석은 입력만 전송하고 별도 타임아웃을 사�
     improvementReason: form.improvementReason,
   })
   assert.equal(requestedTimeout, 80000)
+})
+
+test('관련 에러 해결 상태 변경은 기존 상태 API를 재사용', async () => {
+  response = { status: 'SOLVED' }
+  assert.deepEqual(await updateErrorStatus(7, 'SOLVED'), response)
+  assert.deepEqual(sent, {
+    url: '/errors/7/status',
+    method: 'patch',
+    data: { status: 'SOLVED' },
+  })
 })
 
 test('목록, 상세, 에러 연결 및 삭제 경로', async () => {
@@ -172,5 +183,7 @@ test('코드 비교는 HTML을 텍스트로 렌더링하고 들여쓰기를 보�
   )
   assert.ok(html.includes('  &lt;b&gt;old&lt;/b&gt;'))
   assert.ok(!html.includes('<b>new</b>'))
+  assert.ok(html.includes('aria-label="Before 코드"'))
+  assert.ok(html.includes('aria-label="After 코드"'))
   assert.equal(html.match(/diff-cell--changed/g)?.length, 2)
 })

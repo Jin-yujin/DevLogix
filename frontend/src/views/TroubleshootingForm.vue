@@ -10,15 +10,18 @@ import {
   analyzeImprovement,
   getRecord,
   errorOptions,
-  recordsForError,
   validId,
 } from '../api/troubleshooting'
+import { getError, updateErrorStatus } from '../api/errors.js'
 
 const route = useRoute()
 const router = useRouter()
 const id = route.params.id
 const selected = ref(route.query.errorId ?? '')
 const options = ref([])
+const solveRelatedError = ref(false)
+const createdRecord = ref(null)
+const statusFailure = ref('')
 const form = reactive({
   title: '',
   ...Object.fromEntries(Object.keys(textFields).map((key) => [key, ''])),
@@ -35,6 +38,9 @@ const analysisSnapshot = ref('')
 const analysisNotice = ref('')
 const editor = ref(null)
 const back = id ? '/troubleshootings/' + id : '/troubleshootings'
+const selectedError = computed(
+  () => options.value.find((item) => String(item.id) === String(selected.value)),
+)
 const { markClean, markSaved } = useUnsavedChanges(
   () => ({ errorId: selected.value, ...form }),
   saving,
@@ -75,10 +81,8 @@ async function load() {
     } else if (route.query.errorId !== undefined) {
       if (typeof selected.value !== 'string' || !validId(selected.value))
         throw new Error('연결할 에러 번호를 확인해 주세요.')
-      const items = await recordsForError(selected.value)
-      options.value = [
-        { id: selected.value, title: items[0]?.errorTitle || '에러 기록 #' + selected.value },
-      ]
+      const item = await getError(selected.value)
+      options.value = [{ id: item.id, title: item.title, status: item.status }]
     } else {
       options.value = await errorOptions()
     }
@@ -134,7 +138,7 @@ function applySuggestedEffect() {
 onMounted(load)
 
 async function save() {
-  if (saving.value || loading.value || analysisLoading.value) return
+  if (saving.value || loading.value || analysisLoading.value || createdRecord.value) return
   saveFailure.value = ''
   errors.value = validateRecord(form)
   if (!validId(selected.value)) errors.value.errorId = '연결할 에러를 선택해 주세요.'
@@ -146,10 +150,50 @@ async function save() {
   saving.value = true
   try {
     const saved = id ? await updateRecord(id, form) : await createRecord(selected.value, form)
-    if (editor.value) {
+    if (id && editor.value) {
       markSaved()
       await router.replace('/troubleshootings/' + saved.id)
+    } else {
+      createdRecord.value = saved
+      markSaved()
+      await finishCreate()
     }
+  } catch (error) {
+    saveFailure.value = error.message
+  } finally {
+    saving.value = false
+  }
+}
+
+async function finishCreate() {
+  statusFailure.value = ''
+  if (solveRelatedError.value) {
+    const relatedError = selectedError.value
+    if (!relatedError) {
+      statusFailure.value =
+        '트러블슈팅은 저장됐지만 관련 에러를 찾지 못해 해결 상태를 변경하지 못했습니다.'
+      return
+    }
+    if (relatedError.status !== 'SOLVED') {
+      try {
+        const updated = await updateErrorStatus(relatedError.id, 'SOLVED')
+        relatedError.status = updated.status
+      } catch (error) {
+        statusFailure.value =
+          `트러블슈팅 #${createdRecord.value.id}은 저장됐지만 에러 해결 상태 변경에 실패했습니다. ` +
+          `${error.message} 저장된 트러블슈팅은 다시 생성되지 않습니다.`
+        return
+      }
+    }
+  }
+  await router.replace('/troubleshootings/' + createdRecord.value.id)
+}
+
+async function retryStatusChange() {
+  if (!createdRecord.value || saving.value) return
+  saving.value = true
+  try {
+    await finishCreate()
   } catch (error) {
     saveFailure.value = error.message
   } finally {
@@ -170,7 +214,7 @@ async function save() {
       <RouterLink to="/errors">에러 기록에서 먼저 에러를 등록해 주세요.</RouterLink>
     </div>
     <form ref="editor" v-else @submit.prevent="save" novalidate>
-      <fieldset :disabled="saving">
+      <fieldset :disabled="saving || Boolean(createdRecord)">
         <div class="ts-panel ts-fields">
           <label
             >연결할 에러 기록 *
@@ -187,6 +231,10 @@ async function save() {
               </option>
             </select>
             <small v-if="errors.errorId" role="alert">{{ errors.errorId }}</small>
+          </label>
+          <label v-if="!id" class="solve-related-error">
+            <input v-model="solveRelatedError" type="checkbox" />
+            <span>관련 에러를 해결 완료 상태로 변경</span>
           </label>
           <label
             >트러블슈팅 제목 *
@@ -302,6 +350,16 @@ async function save() {
           </button>
         </div>
       </fieldset>
+      <p v-if="createdRecord" role="status">
+        트러블슈팅 #{{ createdRecord.id }}이 저장되었습니다.
+        <RouterLink :to="'/troubleshootings/' + createdRecord.id">저장된 기록 보기</RouterLink>
+      </p>
+      <div v-if="statusFailure" role="alert">
+        {{ statusFailure }}
+        <button class="ts-btn" type="button" :disabled="saving" @click="retryStatusChange">
+          해결 상태 변경 다시 시도
+        </button>
+      </div>
     </form>
   </section>
 </template>

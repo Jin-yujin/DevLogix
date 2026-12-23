@@ -28,22 +28,24 @@ public interface ErrorRecordMapper {
 
         <if test="keyword != null and keyword != ''">
             AND (
-                e.title LIKE CONCAT('%', #{keyword}, '%')
-                OR e.error_message LIKE CONCAT('%', #{keyword}, '%')
+                LOWER(e.title) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+                OR LOWER(e.language) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+                OR LOWER(e.framework) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+                OR LOWER(e.error_message) LIKE CONCAT('%', LOWER(#{keyword}), '%')
                 OR EXISTS (
                     SELECT 1
                     FROM error_details d
                     WHERE d.error_record_id = e.id
                       AND (
-                        d.error_message LIKE CONCAT('%', #{keyword}, '%')
-                        OR d.file_path LIKE CONCAT('%', #{keyword}, '%')
+                        LOWER(d.error_message) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+                        OR LOWER(d.file_path) LIKE CONCAT('%', LOWER(#{keyword}), '%')
                       )
                 )
             )
         </if>
 
         <if test="language != null and language != ''">
-            AND e.language = #{language}
+            AND LOWER(e.language) LIKE CONCAT('%', LOWER(#{language}), '%')
         </if>
 
         <if test="status != null and status != ''">

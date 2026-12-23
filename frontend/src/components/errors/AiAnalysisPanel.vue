@@ -2,6 +2,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
+import { visibleSuggestedCode } from './analysisDisplay.js'
 import { analyzeError, listAnalyses } from '../../api/errors.js'
 
 const props = defineProps({
@@ -21,6 +22,9 @@ const failure = ref('')
 const historyFailure = ref('')
 
 const latest = computed(() => analyses.value[0] || null)
+const latestSuggestedCode = computed(() =>
+  visibleSuggestedCode(latest.value?.suggestedCode),
+)
 
 // 저장된 분석 이력 조회
 async function loadHistory() {
@@ -221,10 +225,10 @@ onMounted(loadHistory)
       <article class="analysis-item">
         <h3>AI 추천 코드</h3>
 
-        <pre v-if="latest.suggestedCode">{{ latest.suggestedCode }}</pre>
+        <pre v-if="latestSuggestedCode">{{ latestSuggestedCode }}</pre>
 
         <p v-else class="muted">
-          추천 코드가 없습니다.
+          제공된 정보만으로 구체적인 수정 코드를 제안하기 어렵습니다.
         </p>
       </article>
 
@@ -261,9 +265,9 @@ onMounted(loadHistory)
           <h3>해결 방법</h3>
           <p>{{ analysis.solution }}</p>
 
-          <template v-if="analysis.suggestedCode">
+          <template v-if="visibleSuggestedCode(analysis.suggestedCode)">
             <h3>추천 코드</h3>
-            <pre>{{ analysis.suggestedCode }}</pre>
+            <pre>{{ visibleSuggestedCode(analysis.suggestedCode) }}</pre>
           </template>
         </div>
       </details>

@@ -109,3 +109,36 @@ test('large replacements use bounded memory and pair corresponding lines', () =>
     after: { lineNumber: 260, text: 'new line 259' },
   })
 })
+
+test('one-sided and two-sided long lines preserve full source text', () => {
+  const before = 'before-' + 'b'.repeat(2000)
+  const after = 'after-' + 'a'.repeat(3000)
+
+  const beforeOnly = diffLines(before, 'short')
+  assert.equal(beforeOnly[0].before.text, before)
+  assert.equal(beforeOnly[0].after.text, 'short')
+
+  const afterOnly = diffLines('short', after)
+  assert.equal(afterOnly[0].before.text, 'short')
+  assert.equal(afterOnly[0].after.text, after)
+
+  const bothLong = diffLines(before, after)
+  assert.equal(bothLong[0].before.text, before)
+  assert.equal(bothLong[0].after.text, after)
+})
+
+test('one hundred lines and large add/delete groups retain row alignment', () => {
+  const hundred = Array.from({ length: 100 }, (_, index) => `line ${index + 1}`)
+  const unchanged = diffLines(hundred.join('\n'), hundred.join('\n'))
+  assert.equal(unchanged.length, 100)
+  assert.equal(unchanged[99].before.lineNumber, 100)
+  assert.equal(unchanged[99].after.lineNumber, 100)
+
+  const added = diffLines('', hundred.join('\n'))
+  assert.equal(added.length, 100)
+  assert.ok(added.every((row) => row.status === 'added' && row.before === null))
+
+  const deleted = diffLines(hundred.join('\n'), '')
+  assert.equal(deleted.length, 100)
+  assert.ok(deleted.every((row) => row.status === 'deleted' && row.after === null))
+})

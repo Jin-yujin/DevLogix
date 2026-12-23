@@ -262,6 +262,135 @@ class ErrorRecordTests extends AuthTestConfig {
     }
 
     @Test
+    void searchesEveryDetailCaseInsensitivelyAndTrimsKeywordWithOtherFilters() throws Exception {
+        mockMvc.perform(post("/api/errors").header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "title":"Distinct detail search",
+                                  "language":"JavaScript",
+                                  "details":[
+                                    {"filePath":"src/first.js","errorMessage":"first-only marker","codeSnippet":"firstCode()"},
+                                    {"filePath":"src/second.js","errorMessage":"second-only marker","codeSnippet":"secondCode()"},
+                                    {"filePath":"src/third.js","errorMessage":"third-only marker","codeSnippet":"thirdCode()"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        Long id = jdbcTemplate.queryForObject(
+                "SELECT id FROM error_records WHERE title = 'Distinct detail search'", Long.class);
+
+        for (String keyword : new String[]{"  SECOND-ONLY MARKER  ", "  third-only marker  "}) {
+            mockMvc.perform(get("/api/errors")
+                            .header("Authorization", token)
+                            .param("keyword", keyword)
+                            .param("language", "JavaScript")
+                            .param("status", "UNSOLVED"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].id").value(id));
+        }
+
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", otherToken)
+                        .param("keyword", "third-only marker"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    void searchesLegacyFlatErrorMessageWhenNoDetailsExist() throws Exception {
+        Long userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email = ?", Long.class, email);
+        jdbcTemplate.update("""
+                INSERT INTO error_records (user_id, title, language, error_message)
+                VALUES (?, 'legacy search', 'Java', 'LegacyOnlyNeedle')
+                """, userId);
+
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("keyword", "  legacyonlyneedle  "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("legacy search"));
+    }
+
+    @Test
+    void keywordAndLanguageFiltersSupportCaseInsensitivePartialMatches() throws Exception {
+        createSearchRecord("generic java record", "Java", "Spring Boot");
+        createSearchRecord("generic javascript record", "JavaScript", "Vue");
+        createSearchRecord("generic typescript record", "TypeScript", "Spring Security");
+
+        assertKeywordCount("Java", 2);
+        assertKeywordCount("javascript", 1);
+        assertKeywordCount("javaScript", 1);
+        assertKeywordCount("script", 2);
+        assertKeywordCount("spring", 2);
+        assertLanguageCount("java", 2);
+        assertLanguageCount("javaScript", 1);
+        assertLanguageCount("script", 2);
+        assertLanguageCount("  Java  ", 2);
+        assertLanguageCount("   ", 3);
+
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("keyword", "common")
+                        .param("language", "  Java  ")
+                        .param("status", "UNSOLVED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+
+        Long typescriptId = jdbcTemplate.queryForObject(
+                "SELECT id FROM error_records WHERE title = 'generic typescript record'", Long.class);
+        mockMvc.perform(patch("/api/errors/{id}/status", typescriptId)
+                        .header("Authorization", token)
+                        .contentType("application/json")
+                        .content("{\"status\":\"SOLVED\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("keyword", "common")
+                        .param("language", "script")
+                        .param("status", "SOLVED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].id").value(typescriptId));
+    }
+
+    private void createSearchRecord(String title, String language, String framework) throws Exception {
+        mockMvc.perform(post("/api/errors")
+                        .header("Authorization", token)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "title":"%s",
+                                  "language":"%s",
+                                  "framework":"%s",
+                                  "errorMessage":"common error"
+                                }
+                                """.formatted(title, language, framework)))
+                .andExpect(status().isCreated());
+    }
+
+    private void assertKeywordCount(String keyword, int expected) throws Exception {
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("keyword", keyword))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(expected));
+    }
+
+    private void assertLanguageCount(String language, int expected) throws Exception {
+        mockMvc.perform(get("/api/errors")
+                        .header("Authorization", token)
+                        .param("language", language))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(expected));
+    }
+
+    @Test
     void invalidRequestsAndMissingJwt() throws Exception {
         String path = "/api/errors/1";
         for (var req : java.util.List.of(get("/api/errors"), post("/api/errors"), get(path),

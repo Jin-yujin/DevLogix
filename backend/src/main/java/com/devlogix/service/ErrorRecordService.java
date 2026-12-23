@@ -49,13 +49,21 @@ public class ErrorRecordService {
             String language,
             String status
     ) {
+        String normalizedKeyword = keyword == null ? null : keyword.trim();
+        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
+            normalizedKeyword = null;
+        }
+        String normalizedLanguage = language == null ? null : language.trim();
+        if (normalizedLanguage != null && normalizedLanguage.isEmpty()) {
+            normalizedLanguage = null;
+        }
 
         if (status != null && !status.isBlank()) {
             validateStatus(status);
         }
 
         List<ErrorRecord> records = errorRecordMapper.findAll(
-                userId, keyword, language, status == null || status.isBlank() ? null : status);
+                userId, normalizedKeyword, normalizedLanguage, status == null || status.isBlank() ? null : status);
         attachDetails(records);
         return records;
     }
